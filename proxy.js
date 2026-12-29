@@ -9,6 +9,7 @@ export async function proxy(req) {
   });
   const { data: { user } } = await sb.auth.getUser();
   if (!user && req.nextUrl.pathname !== '/login') return NextResponse.redirect(new URL('/login', req.url));
+  if (user && req.nextUrl.pathname === '/login') return NextResponse.redirect(new URL('/', req.url));
   return res;
 }
 export const config = { matcher: ['/((?!_next|api|favicon.ico).*)'] };

@@ -12,3 +12,11 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .bubble{background:var(--bubble);border-radius:14px 2px 14px 14px;padding:14px;margin:18px 0 18px auto;max-width:520px}
 .bubble textarea{background:transparent;border:0;padding:0;field-sizing:content;min-height:80px}
 .preview{white-space:pre-wrap;border-top:1px solid var(--line);padding-top:8px}
+input[type=checkbox]{width:auto}
+.shell{display:flex;align-items:flex-start}
+aside{width:220px;padding:20px}
+aside nav{flex-direction:column;align-items:stretch}
+aside nav button{background:none;color:var(--ink);text-align:left}
+aside nav button[aria-current]{background:var(--go);color:#fff}
+.shell main{flex:1;min-width:0;margin:0}
+@media(max-width:700px){.shell{display:block}aside{width:auto;padding-bottom:0}aside nav{flex-direction:row}}

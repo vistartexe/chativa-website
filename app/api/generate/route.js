@@ -9,6 +9,7 @@ export async function POST(req) {
   if (!user) return fail('Sign in again.', 401);
   const { prompt, incoming, tone, language, length, emoji, phone } = await req.json();
   if (!prompt?.trim()) return fail('Write what the message should say.', 400);
+  if (!process.env.GEMINI_API_KEY) return fail('Server setup: add GEMINI_API_KEY to .env.local, then restart.', 500);
   let past = [];
   if (phone) {
     const { data, error } = await sb.from('messages').select('final_text').eq('phone_e164', phone)

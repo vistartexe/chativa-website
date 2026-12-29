@@ -10,7 +10,7 @@ export default function Login() {
     if (error) setError(error.message); else location.assign('/');
   }
   return <main style={{ maxWidth: 380, paddingTop: '12vh' }}>
-    <h1>ChatCraft WA</h1>
+    <h1>Chativa</h1>
     <p className="bubble">Sign in to write your next message.</p>
     <form onSubmit={signIn}>
       <p><input name="email" type="email" placeholder="Email" aria-label="Email" required /></p>

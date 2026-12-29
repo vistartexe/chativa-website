@@ -10,6 +10,7 @@ const choices = {
   length: ['Short', 'Medium', 'Long'],
   emoji: ['A few', 'None', 'Many'],
 };
+const sections = { Overview: 5, Compose: 0, Batch: 4, Drafts: 0, Contacts: 2, 'Style Profiles': 3, 'Training Data': 3, Reminders: 5, Settings: 2 };
 const format = (t) => t.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) => {
   if (i % 2 === 0) return s;
   const Tag = { '*': 'b', _: 'i', '~': 's' }[s[0]];
@@ -48,6 +49,7 @@ export default function Dashboard() {
   const [filter, setFilter] = useState('all');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [train, setTrain] = useState(true);
   const raw = form.numbers.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
   const phones = [...new Set(raw.map((n) => normalize(n)).filter(Boolean))];
   const bad = raw.filter((n) => !normalize(n));
@@ -62,7 +64,7 @@ export default function Dashboard() {
   async function generate() {
     setBusy(true); setNote('');
     try {
-      const r = await fetch('/api/generate', { method: 'POST', body: JSON.stringify({ ...form, numbers: undefined, phone: phones.length === 1 ? phones[0] : null }) });
+      const r = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, numbers: undefined, phone: phones.length === 1 ? phones[0] : null }) });
       const d = await r.json();
       if (!r.ok) return setNote(d.error);
       setOptions(d.options); pick(d.options[0] || '');
@@ -74,7 +76,7 @@ export default function Dashboard() {
   async function save(status, list = phones) {
     const { error } = await db().from('messages').insert(list.map((p) => ({
       phone_e164: p, prompt_input: form.prompt, incoming_context: form.incoming,
-      generated_text: original, final_text: text, status })));
+      generated_text: original, final_text: text, status, use_for_training: train })));
     setNote(error ? error.message : status === 'draft' ? 'Draft saved.' : 'Saved as opened. Mark it sent in Drafts.');
     load();
   }
@@ -87,12 +89,16 @@ export default function Dashboard() {
 
   return <>
     <div className="banner">Test mode: use made-up names and chats only.</div>
+    <div className="shell">
+      <aside>
+        <h1>Chativa</h1>
+        <nav>
+          {Object.keys(sections).map((t) => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}</button>)}
+          <button onClick={async () => { await db().auth.signOut(); location.assign('/login'); }}>Sign out</button>
+        </nav>
+      </aside>
     <main>
-      <h1>ChatCraft WA</h1>
-      <nav>
-        {['Compose', 'Drafts'].map((t) => <button key={t} aria-current={tab === t} style={{ opacity: tab === t ? 1 : 0.6 }} onClick={() => setTab(t)}>{t}</button>)}
-        <button onClick={async () => { await db().auth.signOut(); location.assign('/login'); }}>Sign out</button>
-      </nav>
+      <h2>{tab}</h2>
       <p role="status">{note}</p>
       {tab === 'Compose' ? <>
         <p><input placeholder="Phone numbers, separated by commas" {...field('numbers')} /></p>
@@ -110,24 +116,28 @@ export default function Dashboard() {
             <div className="preview">{format(text)}</div>
           </div>
           {phones.map((p) => <Send key={p} phone={p} text={text} onOpen={() => save('opened', [p])} />)}
+          <label><input type="checkbox" checked={train} onChange={(e) => setTrain(e.target.checked)} /> Use for training </label>
           <button disabled={!phones.length} onClick={() => save('draft')}>Save draft</button>
         </>}
-      </> : <>
+      </> : tab === 'Drafts' ? <>
         <select aria-label="Filter by status" value={filter} onChange={(e) => setFilter(e.target.value)}>
-          {['all', 'draft', 'opened', 'sent'].map((s) => <option key={s}>{s}</option>)}
+          {['all', 'draft', 'ready', 'opened', 'sent', 'archived'].map((s) => <option key={s}>{s}</option>)}
         </select>
         {!rows.length && <p>No drafts yet. Write a message in Compose and save it.</p>}
         {rows.filter((m) => filter === 'all' || m.status === filter).map((m) => <div className="bubble" key={m.id}>
-          <textarea aria-label="Draft message" defaultValue={m.final_text} onBlur={(e) => e.target.value !== m.final_text && change(m.id, { final_text: e.target.value })} />
-          <Send phone={m.phone_e164} text={m.final_text} onOpen={() => m.status !== 'sent' && change(m.id, { status: 'opened' })} />
+          <textarea aria-label="Draft message" value={m.final_text} onChange={(e) => setRows(rows.map((r) => r.id === m.id ? { ...r, final_text: e.target.value } : r))} onBlur={() => change(m.id, { final_text: m.final_text })} />
+          <Send phone={m.phone_e164} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })} />
           <div className="row">
             <span>Status: {m.status}</span>
+            <button onClick={() => change(m.id, { status: 'ready' })}>Mark as ready</button>
             <button onClick={() => change(m.id, { status: 'sent' })}>Mark as sent</button>
+            <button onClick={() => change(m.id, { status: 'archived' })}>Archive</button>
             <button onClick={() => confirm('Delete this message?') && change(m.id)}>Delete</button>
             <label><input type="checkbox" style={{ width: 'auto' }} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} /> Use for training</label>
           </div>
         </div>)}
-      </>}
+      </> : <p>{tab} isn’t built yet. It’s planned for step {sections[tab]} of the build.</p>}
     </main>
+    </div>
   </>;
 }
