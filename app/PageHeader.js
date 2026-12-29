@@ -7,7 +7,7 @@ const plain = ['Guide', 'Settings'];
 export default function PageHeader({ page }) {
   const { t } = usePrefs();
   const title = t(`page.${page}`);
-  if (plain.includes(page)) return <h2>{title}</h2>;
+  if (plain.includes(page)) return <div className="page-title-row"><h2>{title}</h2></div>;
   return <div className="page-title-row">
     <h2>{title}</h2>
     <div className="info">

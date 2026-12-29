@@ -32,6 +32,9 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .stat dt .icon{width:18px;height:18px;color:var(--go);flex-shrink:0}
 .page-title-row{position:relative;display:flex;align-items:center;gap:8px;margin:.83em 0}
 .page-title-row h2{margin:0}
+.guide-what-title,.guide-notes-title{margin-bottom:4px}
+.guide-intro,.guide-notes-list{margin-top:0}
+.guide-notes-list{padding-left:20px}
 .steps{list-style:none;padding:0;counter-reset:step}
 .step-card{counter-increment:step;position:relative;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px 14px 60px;margin:12px 0}
 .step-card::before{content:counter(step);position:absolute;left:16px;top:14px;width:30px;height:30px;border-radius:50%;background:var(--go);color:var(--on-go);display:grid;place-items:center;font-weight:800}
@@ -56,8 +59,8 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 aside{position:sticky;top:0;flex:none;width:240px;height:100dvh;padding:12px;overflow:hidden auto;background:var(--card);border-right:1px solid var(--line);transition:width .25s cubic-bezier(.4,0,.2,1)}
 .side-head{display:flex;align-items:flex-start}
 .brand{flex:1;min-width:0;padding-left:8px;overflow:hidden;white-space:nowrap}
-.brand-row{display:flex;align-items:center;gap:10px}
-.brand h1{margin:0;font-size:26px;line-height:42px}
+.brand-row{display:flex;align-items:center;gap:6px}
+.brand h1{margin:0;font-size:22px;line-height:42px}
 .brand-logo,.brand-logo-collapsed{width:28px;height:28px;object-fit:contain;flex-shrink:0}
 .email{margin:-4px 0 0;font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rail-toggle>.icon{grid-area:1/1;transition:transform .25s ease,opacity .18s ease}
