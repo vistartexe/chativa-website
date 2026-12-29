@@ -119,7 +119,7 @@ export default function Dashboard() {
   const field = (k) => ({ value: form[k], 'aria-label': k, onChange: (e) => { started.current ||= Date.now(); setForm({ ...form, [k]: e.target.value }); } });
 
   async function load() {
-    const { data, error } = await db().from('messages').select('*').order('created_at', { ascending: false });
+    const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, remind_at, created_at, opened_at, sent_at, compose_duration_ms').order('created_at', { ascending: false });
     if (error) setNote(error.message); else setRows(data);
   }
 
