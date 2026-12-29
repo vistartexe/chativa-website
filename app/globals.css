@@ -106,10 +106,10 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 .login-tools{position:fixed;top:14px;right:14px;display:flex;gap:8px;z-index:2}
 .login-card{width:100%;max-width:400px;min-height:400px;display:flex;flex-direction:column;justify-content:center;padding:36px 32px;background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);text-align:center}
 .login-card h1{margin:0;font-size:34px}
-.login-card form{margin-top:16px}
-.login-card form p{margin:12px 0}
+.login-card form{display:grid;gap:10px;margin-top:16px}
+.login-card form p{margin:0}
 .login-card input{text-align:center}
-.login-card .submit{min-width:160px}
+.login-card .submit{width:100%;justify-self:stretch;margin-top:12px}
 .login-card [role="alert"]{color:#c62f34;min-height:1.5em;margin-bottom:0}
 [data-theme="dark"] .login-card [role="alert"]{color:#ff8b8f}
 .about{position:relative}
