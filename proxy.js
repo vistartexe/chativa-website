@@ -17,4 +17,4 @@ export async function proxy(req) {
   Object.entries(headers).forEach(([k, v]) => res.headers.set(k, v));
   return res;
 }
-export const config = { matcher: ['/((?!_next|api|favicon.ico).*)'] };
+export const config = { matcher: ['/((?!_next|api|favicon.ico|.*\\.png$).*)'] };

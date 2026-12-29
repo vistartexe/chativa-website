@@ -28,10 +28,14 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .bubble textarea{background:transparent;border:0;padding:0;field-sizing:content;min-height:80px}
 .preview{white-space:pre-wrap;border-top:1px solid color-mix(in srgb,var(--ink) 20%,transparent);padding-top:8px}
 .stat{display:flex;gap:12px;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}.stat dd{margin:0;font-weight:800}
-.page-note{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--go);border-radius:6px;padding:12px 16px;line-height:1.6}
+.stat dt{display:inline-flex;align-items:center;gap:10px}
+.stat dt .icon{width:18px;height:18px;color:var(--go);flex-shrink:0}
+.page-title-row{position:relative;display:flex;align-items:center;gap:8px;margin:.83em 0}
+.page-title-row h2{margin:0}
 .steps{list-style:none;padding:0;counter-reset:step}
-.step-card{counter-increment:step;position:relative;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px 16px 8px 60px;margin:12px 0}
-.step-card::before{content:counter(step);position:absolute;left:16px;top:18px;width:30px;height:30px;border-radius:50%;background:var(--go);color:var(--on-go);display:grid;place-items:center;font-weight:800}
+.step-card{counter-increment:step;position:relative;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px 14px 60px;margin:12px 0}
+.step-card::before{content:counter(step);position:absolute;left:16px;top:14px;width:30px;height:30px;border-radius:50%;background:var(--go);color:var(--on-go);display:grid;place-items:center;font-weight:800}
+.step-card h3{margin:2px 0 8px;line-height:1.35}
 .hint{font-size:14px;color:var(--muted);margin:-8px 0 12px}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px 16px;margin:12px 0}
 .panel .row{justify-content:space-between}
@@ -48,14 +52,17 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 
 /* Sidebar: full width, or an icon rail when html[data-rail=collapsed] */
 .shell{display:flex;align-items:flex-start}
-.shell main{flex:1;min-width:0;margin:0}
+.shell main{flex:1;min-width:0;margin:0;outline:0}
 aside{position:sticky;top:0;flex:none;width:240px;height:100dvh;padding:12px;overflow:hidden auto;background:var(--card);border-right:1px solid var(--line);transition:width .25s cubic-bezier(.4,0,.2,1)}
 .side-head{display:flex;align-items:flex-start}
 .brand{flex:1;min-width:0;padding-left:8px;overflow:hidden;white-space:nowrap}
+.brand-row{display:flex;align-items:center;gap:10px}
 .brand h1{margin:0;font-size:26px;line-height:42px}
+.brand-logo,.brand-logo-collapsed{width:28px;height:28px;object-fit:contain;flex-shrink:0}
 .email{margin:-4px 0 0;font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rail-toggle>.icon{grid-area:1/1;transition:transform .25s ease,opacity .18s ease}
 .rail-toggle-avatar{display:none;grid-area:1/1;transition:opacity .18s ease}
+.brand-logo-collapsed{display:block}
 aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 .nav-group-label{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:14px 0 2px;padding-left:12px;height:18px;white-space:nowrap;position:relative}
 .nav-item{position:relative;display:flex;align-items:center;gap:12px;flex:none;height:42px;padding:0 12px;background:none;color:var(--ink);text-align:left;white-space:nowrap}
@@ -71,8 +78,7 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 [data-rail="collapsed"] aside{width:68px}
 [data-rail="collapsed"] .brand{flex:0;padding:0;opacity:0;transform:translateX(-8px);visibility:hidden;height:42px;width:0}
 [data-rail="collapsed"] .rail-toggle>.icon{transform:rotate(180deg)}
-[data-rail="collapsed"] .rail-toggle-avatar{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--bubble);font-weight:800;font-size:14px}
-[data-rail="collapsed"] .rail-toggle-avatar .icon{width:18px;height:18px}
+[data-rail="collapsed"] .rail-toggle-avatar{display:block}
 [data-rail="collapsed"] .rail-toggle{border-color:transparent}
 [data-rail="collapsed"] .rail-toggle:hover,[data-rail="collapsed"] .rail-toggle:focus-visible{border-color:var(--line)}
 [data-rail="collapsed"] .rail-toggle>.icon{opacity:0}
@@ -94,7 +100,7 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
   .rail-toggle>.icon{transform:rotate(90deg)}
   [data-rail="collapsed"] .rail-toggle>.icon{transform:rotate(-90deg)}
   [data-rail="collapsed"] .brand{flex:1;width:auto;opacity:1;transform:none;visibility:visible;padding-left:8px}
-  [data-rail="collapsed"] .email,[data-rail="collapsed"] .nav-group-label{display:none}
+  [data-rail="collapsed"] .email,[data-rail="collapsed"] .nav-group-label,[data-rail="collapsed"] .brand-logo{display:none}
   [data-rail="collapsed"] .label{display:none}
   [data-rail="collapsed"] .nav-item{width:44px}
 }
@@ -105,6 +111,7 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
     radial-gradient(ellipse at 50% 40%,color-mix(in srgb,var(--go) 12%,transparent),transparent 65%)}
 .login-tools{position:fixed;top:14px;right:14px;display:flex;gap:8px;z-index:2}
 .login-card{width:100%;max-width:400px;min-height:400px;display:flex;flex-direction:column;justify-content:center;padding:36px 32px;background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);text-align:center}
+.login-logo{width:56px;height:56px;object-fit:contain;display:block;margin:0 auto 10px}
 .login-card h1{margin:0;font-size:34px}
 .login-card form{display:grid;gap:10px;margin-top:16px}
 .login-card form p{margin:0}
@@ -119,7 +126,14 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 .popover{position:absolute;top:100%;left:0;right:0;z-index:1;padding-top:8px;opacity:0;visibility:hidden;transform:translateY(-6px);transition:opacity .2s ease,transform .2s ease,visibility .2s}
 .popover>div{padding:14px 16px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);text-align:left;font-size:14px}
 .popover p{margin:0 0 8px}.popover ol{margin:0 0 8px;padding-left:20px}.popover p:last-child{margin:0;color:var(--muted)}
-.about:hover .popover,.about:focus-within .popover{opacity:1;visibility:visible;transform:none}
+.about:hover .popover,.about:focus-within .popover,.info:hover .popover,.info:focus-within .popover{opacity:1;visibility:visible;transform:none}
+
+/* The i button beside page titles. .info fills the row height so the pointer can reach the popover. */
+.info{display:flex;align-items:center;align-self:stretch}
+.info-trigger{display:grid;place-items:center;width:28px;height:28px;padding:0;border-radius:50%;background:none;color:var(--muted)}
+.info-trigger:not(:disabled):hover{transform:none;box-shadow:none;color:var(--go)}
+.info-popover{right:auto;width:min(420px,100%);z-index:3}
+.info-popover p:last-child{color:var(--ink)}
 
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important}

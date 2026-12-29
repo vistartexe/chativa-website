@@ -28,6 +28,7 @@ const groups = {
   teach: ['Contacts', 'Style Profiles', 'Training Data'],
   prefs: ['Settings'],
 };
+const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const format = (t) => t.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) => {
   if (i % 2 === 0) return s;
   const Tag = { '*': 'b', _: 'i', '~': 's' }[s[0]];
@@ -183,14 +184,17 @@ export default function Dashboard() {
       <aside id="sidebar">
         <div className="side-head">
           <div className="brand">
-            <h1>Chativa</h1>
+            <div className="brand-row">
+              <img src="/chativa.png" alt="Chativa" className="brand-logo" />
+              <h1>Chativa</h1>
+            </div>
             <p className="email" title={email}>{email}</p>
           </div>
           <button type="button" className="icon-btn rail-toggle" aria-controls="sidebar" aria-expanded={!collapsed}
             aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')} title={t(collapsed ? 'nav.expand' : 'nav.collapse')}
             onClick={() => setRail(collapsed ? 'open' : 'collapsed')}>
             <Icon name="chevron" />
-            <span className="rail-toggle-avatar" aria-hidden="true">{email ? email[0].toUpperCase() : <Icon name="user" />}</span>
+            <span className="rail-toggle-avatar"><img src="/chativa.png" alt="Chativa" className="brand-logo-collapsed" title={email} /></span>
           </button>
         </div>
         <nav aria-label={t('nav.main')}>
@@ -209,8 +213,8 @@ export default function Dashboard() {
           </button>
         </nav>
       </aside>
-    <main>
-      <PageHeader page={tab} />
+    <main tabIndex={-1}>
+      <PageHeader key={tab} page={tab} />
       <p role="status">{note && t(...[].concat(note))}</p>
       {tab === 'Compose' ? <>
         <p><input placeholder={t('compose.numbers')} {...field('numbers', t('compose.numbers'))} /></p>
@@ -239,7 +243,7 @@ export default function Dashboard() {
         </>}
       </> : tab === 'Drafts' ? <>
         <select aria-label={t('drafts.filter')} value={filter} onChange={(e) => setFilter(e.target.value)}>
-          {['all', 'draft', 'ready', 'opened', 'sent', 'archived'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
+          {['all', 'draft', 'ready', 'opened', 'sent', 'archived'].map((s) => <option key={s} value={s}>{capitalize(t(`status.${s}`))}</option>)}
         </select>
         {!rows.some((m) => !m.imported) && <p>{t('drafts.empty')} <button className="inline-action" onClick={() => setTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
         {rows.filter((m) => !m.imported && (filter === 'all' || m.status === filter)).map((m) => <div className="bubble" key={m.id}>
