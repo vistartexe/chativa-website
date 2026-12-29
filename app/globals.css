@@ -20,3 +20,4 @@ aside nav button{background:none;color:var(--ink);text-align:left}
 aside nav button[aria-current]{background:var(--go);color:#fff}
 .shell main{flex:1;min-width:0;margin:0}
 @media(max-width:700px){.shell{display:block}aside{width:auto;padding-bottom:0}aside nav{flex-direction:row}}
+.stat{display:flex;gap:12px;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}.stat dd{margin:0;font-weight:800}

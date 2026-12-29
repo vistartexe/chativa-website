@@ -8,6 +8,9 @@ import Settings from './Settings';
 import Profiles from './Profiles';
 import Training from './Training';
 import Batch from './Batch';
+import Overview from './Overview';
+import Reminders, { RemindInput } from './Reminders';
+import { isDue } from '../lib/stats';
 
 const choices = {
   tone: ['Friendly', 'Casual', 'Professional', 'Persuasive'],
@@ -15,7 +18,7 @@ const choices = {
   length: ['Short', 'Medium', 'Long'],
   emoji: ['A few', 'None', 'Many'],
 };
-const sections = { Overview: 5, Compose: 0, Batch: 0, Drafts: 0, Contacts: 0, 'Style Profiles': 0, 'Training Data': 0, Reminders: 5, Settings: 0 };
+const sections = { Overview: 0, Compose: 0, Batch: 0, Drafts: 0, Contacts: 0, 'Style Profiles': 0, 'Training Data': 0, Reminders: 0, Settings: 0 };
 const format = (t) => t.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) => {
   if (i % 2 === 0) return s;
   const Tag = { '*': 'b', _: 'i', '~': 's' }[s[0]];
@@ -92,6 +95,24 @@ export default function Dashboard() {
     const p = profiles.find((p) => !p.rules && !tried.current.has(p.id) && rows.filter((m) => m.style_profile_id === p.id && approved(m)).length >= 10);
     if (p) { tried.current.add(p.id); distill(p.id); }
   }, [rows, profiles]);
+  const made = useRef({});
+  const notified = useRef(new Set());
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  const due = rows.filter((m) => isDue(m, now));
+  useEffect(() => {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    for (const m of due) {
+      const key = m.id + m.remind_at;
+      if (notified.current.has(key)) continue;
+      notified.current.add(key);
+      try { new Notification('Chativa reminder', { body: `Message to +${m.phone_e164} is due.` }); } catch {}
+    }
+  }, [rows, now]);
   const raw = form.numbers.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
   const phones = [...new Set(raw.map((n) => normalize(n, prefs.country)).filter(Boolean))];
   const bad = raw.filter((n) => !normalize(n, prefs.country));
@@ -115,9 +136,20 @@ export default function Dashboard() {
   const pick = (t) => { setOriginal(t); setText(t); };
 
   async function save(status, list = phones) {
-    const { error } = await db().from('messages').insert(list.map((p) => ({
-      phone_e164: p, prompt_input: form.prompt, incoming_context: form.incoming,
-      generated_text: original, final_text: text, status, use_for_training: train, style_profile_id: form.profile || null, compose_duration_ms: started.current ? Math.min(Date.now() - started.current, 2000000000) : null })));
+    // A message already saved from here is updated, not added again.
+    const old = list.map((p) => made.current[p + text]).filter(Boolean);
+    const fresh = list.filter((p) => !made.current[p + text]);
+    let error;
+    if (old.length && status === 'opened') ({ error } = await db().from('messages').update({ status }).in('id', old).in('status', ['draft', 'ready']));
+    if (fresh.length && !error) {
+      const res = await db().from('messages').insert(fresh.map((p) => ({
+        phone_e164: p, prompt_input: form.prompt, incoming_context: form.incoming,
+        generated_text: original, final_text: text, status, use_for_training: train, style_profile_id: form.profile || null,
+        compose_duration_ms: started.current ? Math.min(Date.now() - started.current, 2000000000) : null }))).select('id, phone_e164');
+      error = res.error;
+      res.data?.forEach((m) => { made.current[m.phone_e164 + text] = m.id; });
+      if (!error) started.current = 0;
+    }
     setNote(error ? error.message : status === 'draft' ? 'Draft saved.' : 'Saved as opened. Mark it sent in Drafts.');
     load();
   }
@@ -134,7 +166,7 @@ export default function Dashboard() {
       <aside>
         <h1>Chativa</h1>
         <nav>
-          {Object.keys(sections).map((t) => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}</button>)}
+          {Object.keys(sections).map((t) => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}{t === 'Reminders' && due.length > 0 && ` (${due.length})`}</button>)}
           <button onClick={async () => { await db().auth.signOut(); location.assign('/login'); }}>Sign out</button>
         </nav>
       </aside>
@@ -174,6 +206,7 @@ export default function Dashboard() {
           <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })} />
           <div className="row">
             <span>Status: {m.status}</span>
+            <RemindInput message={m} change={change} />
             <select aria-label="Style profile for this message" value={m.style_profile_id || ''} onChange={(e) => change(m.id, { style_profile_id: e.target.value || null })}>
               <option value="">No style profile</option>
               {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -190,7 +223,8 @@ export default function Dashboard() {
       : tab === 'Style Profiles' ? <Profiles profiles={profiles} messages={rows} tones={choices.tone} reload={loadProfiles} distill={distill} say={setNote} />
       : tab === 'Training Data' ? <Training messages={rows} profiles={profiles} change={change} reload={load} say={setNote} />
       : tab === 'Batch' ? <Batch prefs={prefs} profiles={profiles} names={names} Send={Send} reload={load} say={setNote} />
-      : <p>{tab} isn’t built yet. It’s planned for step {sections[tab]} of the build.</p>}
+      : tab === 'Reminders' ? <Reminders messages={rows} names={names} change={change} Send={Send} say={setNote} />
+      : <Overview messages={rows} />}
     </main>
     </div>
   </>;

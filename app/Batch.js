@@ -35,11 +35,14 @@ export default function Batch({ prefs, profiles, names, Send, reload, say }) {
     finally { setBusy(false); }
   }
   async function save(list, status) {
+    if (status === 'opened') for (const r of list.filter((x) => saved.current.has(x.phone + x.text))) {
+      await db().from('messages').update({ status }).eq('phone_e164', r.phone).eq('final_text', r.text).in('status', ['draft', 'ready']);
+    }
     const fresh = list.filter((r) => !saved.current.has(r.phone + r.text));
-    if (!fresh.length) return say('Already saved. See Drafts.');
+    if (!fresh.length) { reload(); return say('Already saved. See Drafts.'); }
     fresh.forEach((r) => saved.current.add(r.phone + r.text));
     const { error } = await db().from('messages').insert(fresh.map((r) => ({
-      phone_e164: r.phone, prompt_input: prompt || 'Batch', generated_text: r.text, final_text: r.text,
+      phone_e164: r.phone, prompt_input: prompt || 'Batch', generated_text: '', final_text: r.text,
       status, use_for_training: train, style_profile_id: profile || null })));
     if (error) fresh.forEach((r) => saved.current.delete(r.phone + r.text));
     say(error ? error.message : `Saved ${fresh.length} to Drafts.`);

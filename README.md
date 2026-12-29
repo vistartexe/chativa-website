@@ -9,5 +9,5 @@ Then run `step2.sql`, `step3.sql` and `step4.sql` from `supabase/`, once each.
 Use made-up data on the Gemini free tier.
 
 Built: login, compose, QR codes, drafts, recent-message history per number.
-Not yet: Overview, Reminders, similarity search.
+Not yet: similarity search.
 Uses plain CSS instead of Tailwind.
