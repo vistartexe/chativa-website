@@ -1,8 +1,10 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { db } from '../lib/supabase';
 import { normalize, waLink, isLong } from '../lib/wa';
+import Contacts from './Contacts';
+import Settings from './Settings';
 
 const choices = {
   tone: ['Friendly', 'Casual', 'Professional', 'Persuasive'],
@@ -10,14 +12,14 @@ const choices = {
   length: ['Short', 'Medium', 'Long'],
   emoji: ['A few', 'None', 'Many'],
 };
-const sections = { Overview: 5, Compose: 0, Batch: 4, Drafts: 0, Contacts: 2, 'Style Profiles': 3, 'Training Data': 3, Reminders: 5, Settings: 2 };
+const sections = { Overview: 5, Compose: 0, Batch: 4, Drafts: 0, Contacts: 0, 'Style Profiles': 3, 'Training Data': 3, Reminders: 5, Settings: 0 };
 const format = (t) => t.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) => {
   if (i % 2 === 0) return s;
   const Tag = { '*': 'b', _: 'i', '~': 's' }[s[0]];
   return <Tag key={i}>{s.slice(1, -1)}</Tag>;
 });
 
-function Send({ phone, text, onOpen }) {
+function Send({ phone, name, text, onOpen }) {
   const [qr, setQr] = useState('');
   const [note, setNote] = useState('');
   const link = waLink(phone, text);
@@ -29,7 +31,7 @@ function Send({ phone, text, onOpen }) {
     onOpen?.();
   };
   return <div className="row">
-    <span>+{phone}</span>
+    <span>{name} +{phone}</span>
     {isLong(text)
       ? <button onClick={copy}>Copy text and open chat</button>
       : <a className="btn" href={link} target="_blank" rel="noreferrer" onClick={onOpen}>Open in WhatsApp</a>}
@@ -50,16 +52,29 @@ export default function Dashboard() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [train, setTrain] = useState(true);
+  const [contacts, setContacts] = useState([]);
+  const [prefs, setPrefs] = useState({ country: 'ID', tone: 'Friendly', language: 'Indonesian', length: 'Short', emoji: 'A few' });
+  const started = useRef(0);
+  const names = Object.fromEntries(contacts.map((c) => [c.phone_e164, c.display_name]));
+  const apply = ({ user_id, ...p }) => { setPrefs(p); const { country, ...rest } = p; setForm((f) => ({ ...f, ...rest })); };
+  const loadContacts = async () => {
+    const { data, error } = await db().from('contacts').select('*').order('display_name');
+    if (error) setNote(error.message); else setContacts(data);
+    load();
+  };
+  useEffect(() => {
+    loadContacts();
+    db().from('user_settings').select('*').maybeSingle().then(({ data, error }) => { if (error) setNote(error.message); else if (data) apply(data); });
+  }, []);
   const raw = form.numbers.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
-  const phones = [...new Set(raw.map((n) => normalize(n)).filter(Boolean))];
-  const bad = raw.filter((n) => !normalize(n));
-  const field = (k) => ({ value: form[k], 'aria-label': k, onChange: (e) => setForm({ ...form, [k]: e.target.value }) });
+  const phones = [...new Set(raw.map((n) => normalize(n, prefs.country)).filter(Boolean))];
+  const bad = raw.filter((n) => !normalize(n, prefs.country));
+  const field = (k) => ({ value: form[k], 'aria-label': k, onChange: (e) => { started.current ||= Date.now(); setForm({ ...form, [k]: e.target.value }); } });
 
   async function load() {
     const { data, error } = await db().from('messages').select('*').order('created_at', { ascending: false });
     if (error) setNote(error.message); else setRows(data);
   }
-  useEffect(() => { load(); }, []);
 
   async function generate() {
     setBusy(true); setNote('');
@@ -76,7 +91,7 @@ export default function Dashboard() {
   async function save(status, list = phones) {
     const { error } = await db().from('messages').insert(list.map((p) => ({
       phone_e164: p, prompt_input: form.prompt, incoming_context: form.incoming,
-      generated_text: original, final_text: text, status, use_for_training: train })));
+      generated_text: original, final_text: text, status, use_for_training: train, compose_duration_ms: started.current ? Math.min(Date.now() - started.current, 2000000000) : null })));
     setNote(error ? error.message : status === 'draft' ? 'Draft saved.' : 'Saved as opened. Mark it sent in Drafts.');
     load();
   }
@@ -115,7 +130,7 @@ export default function Dashboard() {
             <textarea aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} />
             <div className="preview">{format(text)}</div>
           </div>
-          {phones.map((p) => <Send key={p} phone={p} text={text} onOpen={() => save('opened', [p])} />)}
+          {phones.map((p) => <Send key={p} phone={p} name={names[p]} text={text} onOpen={() => save('opened', [p])} />)}
           <label><input type="checkbox" checked={train} onChange={(e) => setTrain(e.target.checked)} /> Use for training </label>
           <button disabled={!phones.length} onClick={() => save('draft')}>Save draft</button>
         </>}
@@ -126,7 +141,7 @@ export default function Dashboard() {
         {!rows.length && <p>No drafts yet. Write a message in Compose and save it.</p>}
         {rows.filter((m) => filter === 'all' || m.status === filter).map((m) => <div className="bubble" key={m.id}>
           <textarea aria-label="Draft message" value={m.final_text} onChange={(e) => setRows(rows.map((r) => r.id === m.id ? { ...r, final_text: e.target.value } : r))} onBlur={() => change(m.id, { final_text: m.final_text })} />
-          <Send phone={m.phone_e164} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })} />
+          <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })} />
           <div className="row">
             <span>Status: {m.status}</span>
             <button onClick={() => change(m.id, { status: 'ready' })}>Mark as ready</button>
@@ -136,7 +151,9 @@ export default function Dashboard() {
             <label><input type="checkbox" style={{ width: 'auto' }} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} /> Use for training</label>
           </div>
         </div>)}
-      </> : <p>{tab} isn’t built yet. It’s planned for step {sections[tab]} of the build.</p>}
+      </> : tab === 'Contacts' ? <Contacts contacts={contacts} messages={rows} country={prefs.country} reload={loadContacts} say={setNote} />
+      : tab === 'Settings' ? <Settings key={JSON.stringify(prefs)} values={prefs} choices={choices} onSaved={apply} say={setNote} />
+      : <p>{tab} isn’t built yet. It’s planned for step {sections[tab]} of the build.</p>}
     </main>
     </div>
   </>;
