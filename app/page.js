@@ -1,0 +1,133 @@
+'use client';
+import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import { db } from '../lib/supabase';
+import { normalize, waLink, isLong } from '../lib/wa';
+
+const choices = {
+  tone: ['Friendly', 'Casual', 'Professional', 'Persuasive'],
+  language: ['Indonesian', 'English'],
+  length: ['Short', 'Medium', 'Long'],
+  emoji: ['A few', 'None', 'Many'],
+};
+const format = (t) => t.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) => {
+  if (i % 2 === 0) return s;
+  const Tag = { '*': 'b', _: 'i', '~': 's' }[s[0]];
+  return <Tag key={i}>{s.slice(1, -1)}</Tag>;
+});
+
+function Send({ phone, text, onOpen }) {
+  const [qr, setQr] = useState('');
+  const [note, setNote] = useState('');
+  const link = waLink(phone, text);
+  useEffect(() => setQr(''), [link]);
+  const copy = async () => {
+    await navigator.clipboard.writeText(text);
+    setNote('Copied. Paste it into the chat.');
+    window.open(`https://wa.me/${phone}`);
+    onOpen?.();
+  };
+  return <div className="row">
+    <span>+{phone}</span>
+    {isLong(text)
+      ? <button onClick={copy}>Copy text and open chat</button>
+      : <a className="btn" href={link} target="_blank" rel="noreferrer" onClick={onOpen}>Open in WhatsApp</a>}
+    {!isLong(text) && <button onClick={async () => setQr(await QRCode.toDataURL(link))}>Show QR code</button>}
+    {qr && <img src={qr} alt="QR code for this message" />}
+    <span role="status">{note}</span>
+  </div>;
+}
+
+export default function Dashboard() {
+  const [tab, setTab] = useState('Compose');
+  const [form, setForm] = useState({ numbers: '', prompt: '', incoming: '', tone: 'Friendly', language: 'Indonesian', length: 'Short', emoji: 'A few' });
+  const [options, setOptions] = useState([]);
+  const [original, setOriginal] = useState('');
+  const [text, setText] = useState('');
+  const [rows, setRows] = useState([]);
+  const [filter, setFilter] = useState('all');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const raw = form.numbers.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
+  const phones = [...new Set(raw.map((n) => normalize(n)).filter(Boolean))];
+  const bad = raw.filter((n) => !normalize(n));
+  const field = (k) => ({ value: form[k], 'aria-label': k, onChange: (e) => setForm({ ...form, [k]: e.target.value }) });
+
+  async function load() {
+    const { data, error } = await db().from('messages').select('*').order('created_at', { ascending: false });
+    if (error) setNote(error.message); else setRows(data);
+  }
+  useEffect(() => { load(); }, []);
+
+  async function generate() {
+    setBusy(true); setNote('');
+    try {
+      const r = await fetch('/api/generate', { method: 'POST', body: JSON.stringify({ ...form, numbers: undefined, phone: phones.length === 1 ? phones[0] : null }) });
+      const d = await r.json();
+      if (!r.ok) return setNote(d.error);
+      setOptions(d.options); pick(d.options[0] || '');
+    } catch { setNote('Could not reach the server. Try again.'); }
+    finally { setBusy(false); }
+  }
+  const pick = (t) => { setOriginal(t); setText(t); };
+
+  async function save(status, list = phones) {
+    const { error } = await db().from('messages').insert(list.map((p) => ({
+      phone_e164: p, prompt_input: form.prompt, incoming_context: form.incoming,
+      generated_text: original, final_text: text, status })));
+    setNote(error ? error.message : status === 'draft' ? 'Draft saved.' : 'Saved as opened. Mark it sent in Drafts.');
+    load();
+  }
+  async function change(id, patch) {
+    const q = db().from('messages');
+    const { error } = await (patch ? q.update(patch) : q.delete()).eq('id', id);
+    if (error) setNote(error.message);
+    load();
+  }
+
+  return <>
+    <div className="banner">Test mode: use made-up names and chats only.</div>
+    <main>
+      <h1>ChatCraft WA</h1>
+      <nav>
+        {['Compose', 'Drafts'].map((t) => <button key={t} aria-current={tab === t} style={{ opacity: tab === t ? 1 : 0.6 }} onClick={() => setTab(t)}>{t}</button>)}
+        <button onClick={async () => { await db().auth.signOut(); location.assign('/login'); }}>Sign out</button>
+      </nav>
+      <p role="status">{note}</p>
+      {tab === 'Compose' ? <>
+        <p><input placeholder="Phone numbers, separated by commas" {...field('numbers')} /></p>
+        {bad.length > 0 && <p>Check these numbers: {bad.join(', ')}</p>}
+        <p><textarea rows="3" placeholder="What should the message say?" {...field('prompt')} /></p>
+        <p><textarea rows="2" placeholder="Replying to (paste their message, optional)" {...field('incoming')} /></p>
+        <div className="row">
+          {Object.entries(choices).map(([k, v]) => <select key={k} {...field(k)}>{v.map((o) => <option key={o}>{o}</option>)}</select>)}
+        </div>
+        <button onClick={generate} disabled={busy}>{busy ? 'Writing…' : 'Write 3 options'}</button>
+        {options.length > 0 && <>
+          <div className="row">{options.map((o, i) => <button key={i} onClick={() => pick(o)}>Option {i + 1}</button>)}</div>
+          <div className="bubble">
+            <textarea aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} />
+            <div className="preview">{format(text)}</div>
+          </div>
+          {phones.map((p) => <Send key={p} phone={p} text={text} onOpen={() => save('opened', [p])} />)}
+          <button disabled={!phones.length} onClick={() => save('draft')}>Save draft</button>
+        </>}
+      </> : <>
+        <select aria-label="Filter by status" value={filter} onChange={(e) => setFilter(e.target.value)}>
+          {['all', 'draft', 'opened', 'sent'].map((s) => <option key={s}>{s}</option>)}
+        </select>
+        {!rows.length && <p>No drafts yet. Write a message in Compose and save it.</p>}
+        {rows.filter((m) => filter === 'all' || m.status === filter).map((m) => <div className="bubble" key={m.id}>
+          <textarea aria-label="Draft message" defaultValue={m.final_text} onBlur={(e) => e.target.value !== m.final_text && change(m.id, { final_text: e.target.value })} />
+          <Send phone={m.phone_e164} text={m.final_text} onOpen={() => m.status !== 'sent' && change(m.id, { status: 'opened' })} />
+          <div className="row">
+            <span>Status: {m.status}</span>
+            <button onClick={() => change(m.id, { status: 'sent' })}>Mark as sent</button>
+            <button onClick={() => confirm('Delete this message?') && change(m.id)}>Delete</button>
+            <label><input type="checkbox" style={{ width: 'auto' }} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} /> Use for training</label>
+          </div>
+        </div>)}
+      </>}
+    </main>
+  </>;
+}

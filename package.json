@@ -1,0 +1,1 @@
+{"name":"chatcraft-wa","private":true,"type":"module","scripts":{"dev":"next dev","build":"next build","start":"next start","test":"vitest run"},"dependencies":{"@supabase/ssr":"^0.12.7","@supabase/supabase-js":"^2.120.0","libphonenumber-js":"^1.13.18","next":"^16.5.1","qrcode":"^1.5.4","react":"^19.3.1","react-dom":"^19.3.1","vitest":"^5.1.2"}}

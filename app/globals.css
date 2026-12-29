@@ -1,0 +1,14 @@
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap');
+:root{--ink:#10332b;--paper:#eef4f1;--card:#fff;--line:#c5d8d0;--go:#0b6e4f;--bubble:#d5f5c6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 Figtree,sans-serif}
+main{max-width:760px;margin:auto;padding:20px}
+h1{font-weight:800;letter-spacing:-.02em}
+input,textarea,select,button{font:inherit;color:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+input,textarea{width:100%}
+button,.btn{background:var(--go);color:#fff;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;text-decoration:none}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.banner{background:#ffe9a8;padding:6px 20px;text-align:center}
+.bubble{background:var(--bubble);border-radius:14px 2px 14px 14px;padding:14px;margin:18px 0 18px auto;max-width:520px}
+.bubble textarea{background:transparent;border:0;padding:0;field-sizing:content;min-height:80px}
+.preview{white-space:pre-wrap;border-top:1px solid var(--line);padding-top:8px}
