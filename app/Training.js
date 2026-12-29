@@ -61,7 +61,7 @@ export default function Training({ messages, profiles, change, reload, say, go }
     <p>{t('training.exportNote')}</p>
     <h3>{t('training.saved')}</h3>
     <p className="hint">{t('training.untick')}</p>
-    {!messages.length && <p>{t('training.empty')} <button onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
+    {!messages.length && <p>{t('training.empty')} <button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
     {messages.slice(0, 200).map((m) => <div className="row" key={m.id}>
       <label><input type="checkbox" checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} /> {m.final_text.slice(0, 100)}</label>
       {m.imported ? <button onClick={() => change(m.id)}>{t('common.delete')}</button> : <small>{t(`status.${m.status}`)}</small>}

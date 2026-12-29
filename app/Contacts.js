@@ -36,7 +36,7 @@ export default function Contacts({ contacts, messages, country, reload, say, go 
       <button onClick={save}>{t(form.id ? 'contacts.save' : 'contacts.add')}</button>
       {form.id && <button onClick={() => setForm(empty)}>{t('common.cancel')}</button>}
     </div>
-    {!contacts.length && <p>{t('contacts.empty')} <button onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
+    {!contacts.length && <p>{t('contacts.empty')} <button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
     {contacts.map((c) => <section key={c.id}>
       <h3>{c.display_name || t('contacts.noName')} +{c.phone_e164}</h3>
       <p>{[c.tags.join(', '), c.notes].filter(Boolean).join('. ')}</p>

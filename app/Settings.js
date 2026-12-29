@@ -9,7 +9,7 @@ export default function Settings({ values, choices, onSaved, say }) {
   const { t, theme, setTheme, lang, setLang } = usePrefs();
   const [v, setV] = useState(values);
   const region = new Intl.DisplayNames([lang], { type: 'region' });
-  const pick = (k, label, options) => <p><label>{label} <select value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })}>{options.map(([val, text]) => <option key={val} value={val}>{text}</option>)}</select></label></p>;
+  const pick = (k, label, options) => <p className="settings-default"><label>{label} <select value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })}>{options.map(([val, text]) => <option key={val} value={val}>{text}</option>)}</select></label></p>;
   async function save() {
     const { error } = await db().from('user_settings').upsert(v);
     if (error) return say(error.message);
@@ -20,7 +20,7 @@ export default function Settings({ values, choices, onSaved, say }) {
       <h3>{t('settings.appearance')}</h3>
       <div className="row">
         <span id="theme-label">{t('settings.theme')}</span>
-        <span className="segmented" role="group" aria-labelledby="theme-label">
+        <span className={`segmented theme-switch ${theme === 'dark' ? 'is-dark' : 'is-light'}`} role="group" aria-labelledby="theme-label">
           {[['light', 'sun'], ['dark', 'moon']].map(([name, icon]) => <button key={name} type="button" aria-pressed={theme === name} onClick={() => setTheme(name)}><Icon name={icon} />{t(`settings.${name}`)}</button>)}
         </span>
       </div>

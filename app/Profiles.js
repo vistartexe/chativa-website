@@ -21,7 +21,7 @@ export default function Profiles({ profiles, messages, tones, reload, distill, s
       <select aria-label={t('profiles.tone')} value={tone} onChange={(e) => setTone(e.target.value)}>{tones.map((o) => <option key={o} value={o}>{t(`opt.${o}`)}</option>)}</select>
       <button disabled={!name.trim()} onClick={async () => await run(table().insert({ name: name.trim(), default_tone: tone })) && setName('')}>{t('profiles.add')}</button>
     </div>
-    {!profiles.length && <p>{t('profiles.empty')} <button onClick={() => go('Training Data')}>{t('common.goTo', { page: t('page.Training Data') })}</button></p>}
+    {!profiles.length && <p>{t('profiles.empty')} <button className="inline-action" onClick={() => go('Training Data')}>{t('common.goTo', { page: t('page.Training Data') })}</button></p>}
     {profiles.map((p) => {
       const count = messages.filter((m) => m.style_profile_id === p.id && approved(m)).length;
       return <section key={p.id}>

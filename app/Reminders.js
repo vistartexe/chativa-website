@@ -18,7 +18,7 @@ export default function Reminders({ messages, names, change, Send, say, go }) {
     <p>{t('reminders.openOnly')}</p>
     <button onClick={async () => say(typeof Notification !== 'undefined' && await Notification.requestPermission() === 'granted'
       ? 'reminders.on' : 'reminders.blocked')}>{t('reminders.enable')}</button>
-    {!list.length && <p>{t('reminders.empty')} <button onClick={() => go('Drafts')}>{t('common.goTo', { page: t('page.Drafts') })}</button></p>}
+    {!list.length && <p>{t('reminders.empty')} <button className="inline-action" onClick={() => go('Drafts')}>{t('common.goTo', { page: t('page.Drafts') })}</button></p>}
     {list.map((m) => <div className="bubble" key={m.id}>
       <p>{isDue(m) ? <b>{t('reminders.due')}</b> : new Date(m.remind_at).toLocaleString(lang === 'id' ? 'id-ID' : undefined)}</p>
       <div style={{ whiteSpace: 'pre-wrap' }}>{m.final_text}</div>

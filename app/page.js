@@ -188,9 +188,11 @@ export default function Dashboard() {
           </div>
           <button type="button" className="icon-btn rail-toggle" aria-controls="sidebar" aria-expanded={!collapsed}
             aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')} title={t(collapsed ? 'nav.expand' : 'nav.collapse')}
-            onClick={() => setRail(collapsed ? 'open' : 'collapsed')}><Icon name="chevron" /></button>
+            onClick={() => setRail(collapsed ? 'open' : 'collapsed')}>
+            <Icon name="chevron" />
+            <span className="rail-toggle-avatar" aria-hidden="true">{email ? email[0].toUpperCase() : <Icon name="user" />}</span>
+          </button>
         </div>
-        {email && <span className="avatar" role="img" aria-label={email} title={email}>{email[0].toUpperCase()}</span>}
         <nav aria-label={t('nav.main')}>
           {Object.entries(groups).map(([group, pages]) => <Fragment key={group}>
             <p className="nav-group-label"><span className="label">{t(`group.${group}`)}</span></p>
@@ -239,7 +241,7 @@ export default function Dashboard() {
         <select aria-label={t('drafts.filter')} value={filter} onChange={(e) => setFilter(e.target.value)}>
           {['all', 'draft', 'ready', 'opened', 'sent', 'archived'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
         </select>
-        {!rows.some((m) => !m.imported) && <p>{t('drafts.empty')} <button onClick={() => setTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
+        {!rows.some((m) => !m.imported) && <p>{t('drafts.empty')} <button className="inline-action" onClick={() => setTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
         {rows.filter((m) => !m.imported && (filter === 'all' || m.status === filter)).map((m) => <div className="bubble" key={m.id}>
           <textarea aria-label={t('drafts.message')} value={m.final_text} onChange={(e) => setRows(rows.map((r) => r.id === m.id ? { ...r, final_text: e.target.value } : r))} onBlur={() => change(m.id, { final_text: m.final_text })} />
           <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })} />

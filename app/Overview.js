@@ -13,7 +13,7 @@ export default function Overview({ messages, go }) {
         .map(([label, value]) => <div className="stat" key={label}><dt>{t(label)}</dt><dd>{value}</dd></div>)}
     </dl>
     <h3>{t('overview.trend')}</h3>
-    {!s.weeks.length && <p>{t('overview.startTrend')} <button onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
+    {!s.weeks.length && <p>{t('overview.startTrend')} <button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
     {s.weeks.map((w) => <div className="stat" key={w.week}>
       <span>{t('overview.week', { week: w.week })}</span>
       <meter min="0" max="1" value={w.edited} aria-label={t('overview.editedIn', { week: w.week })} />
