@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { db } from '../lib/supabase';
 import { normalize, waLink, isLong, approved } from '../lib/wa';
@@ -13,6 +13,8 @@ import Guide from './Guide';
 import PageHeader from './PageHeader';
 import Reminders, { RemindInput } from './Reminders';
 import { isDue } from '../lib/stats';
+import Icon from './Icons';
+import { usePrefs } from './PrefsProvider';
 
 const choices = {
   tone: ['Friendly', 'Casual', 'Professional', 'Persuasive'],
@@ -21,10 +23,10 @@ const choices = {
   emoji: ['A few', 'None', 'Many'],
 };
 const groups = {
-  'Start Here': ['Guide', 'Overview'],
-  'Write & Send': ['Compose', 'Batch', 'Drafts', 'Reminders'],
-  'Teach the AI': ['Contacts', 'Style Profiles', 'Training Data'],
-  Preferences: ['Settings'],
+  start: ['Guide', 'Overview'],
+  write: ['Compose', 'Batch', 'Drafts', 'Reminders'],
+  teach: ['Contacts', 'Style Profiles', 'Training Data'],
+  prefs: ['Settings'],
 };
 const format = (t) => t.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) => {
   if (i % 2 === 0) return s;
@@ -33,28 +35,33 @@ const format = (t) => t.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) =>
 });
 
 function Send({ phone, name, text, onOpen }) {
+  const { t } = usePrefs();
   const [qr, setQr] = useState('');
   const [note, setNote] = useState('');
   const link = waLink(phone, text);
   useEffect(() => setQr(''), [link]);
   const copy = async () => {
     await navigator.clipboard.writeText(text);
-    setNote('Copied. Paste it into the chat.');
+    setNote('send.copied');
     window.open(`https://wa.me/${phone}`);
     onOpen?.();
   };
   return <div className="row">
     <span>{name} +{phone}</span>
     {isLong(text)
-      ? <button onClick={copy}>Copy text and open chat</button>
-      : <a className="btn" href={link} target="_blank" rel="noreferrer" onClick={onOpen}>Open in WhatsApp</a>}
-    {!isLong(text) && <button onClick={async () => setQr(await QRCode.toDataURL(link))}>Show QR code</button>}
-    {qr && <img src={qr} alt="QR code for this message" />}
-    <span role="status">{note}</span>
+      ? <button onClick={copy}>{t('send.copy')}</button>
+      : <a className="btn" href={link} target="_blank" rel="noreferrer" onClick={onOpen}>{t('send.open')}</a>}
+    {!isLong(text) && <button onClick={async () => setQr(await QRCode.toDataURL(link))}>{t('send.qr')}</button>}
+    {qr && <img src={qr} alt={t('send.qrAlt')} />}
+    <span role="status">{note && t(note)}</span>
   </div>;
 }
 
 export default function Dashboard() {
+  const { t, rail, setRail } = usePrefs();
+  const collapsed = rail === 'collapsed';
+  const [email, setEmail] = useState('');
+  useEffect(() => { db().auth.getUser().then(({ data }) => setEmail(data.user?.email || '')); }, []);
   const [tab, setTab] = useState('Compose');
   const [form, setForm] = useState({ numbers: '', profile: '', prompt: '', incoming: '', tone: 'Friendly', language: 'Indonesian', length: 'Short', emoji: 'A few' });
   const [options, setOptions] = useState([]);
@@ -89,13 +96,13 @@ export default function Dashboard() {
     load();
   };
   async function distill(id) {
-    setNote('Writing style rules…');
+    setNote('note.writingRules');
     try {
       const r = await fetch('/api/distill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
       const d = await r.json();
-      setNote(r.ok ? 'Style rules updated.' : d.error);
+      setNote(r.ok ? 'note.rulesUpdated' : d.error);
       if (r.ok) loadProfiles();
-    } catch { setNote('Could not reach the server. Try again.'); }
+    } catch { setNote('common.noServer'); }
   }
   useEffect(() => { loadProfiles(); }, []);
   useEffect(() => {
@@ -118,13 +125,13 @@ export default function Dashboard() {
       const key = m.id + m.remind_at;
       if (notified.current.has(key)) continue;
       notified.current.add(key);
-      try { new Notification('Chativa reminder', { body: `Message to +${m.phone_e164} is due.` }); } catch {}
+      try { new Notification(t('notify.title'), { body: t('notify.body', { phone: m.phone_e164 }) }); } catch {}
     }
   }, [rows, now]);
   const raw = form.numbers.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
   const phones = [...new Set(raw.map((n) => normalize(n, prefs.country)).filter(Boolean))];
   const bad = raw.filter((n) => !normalize(n, prefs.country));
-  const field = (k) => ({ value: form[k], 'aria-label': k, onChange: (e) => { started.current ||= Date.now(); setForm({ ...form, [k]: e.target.value }); } });
+  const field = (k, label) => ({ value: form[k], 'aria-label': label, onChange: (e) => { started.current ||= Date.now(); setForm({ ...form, [k]: e.target.value }); } });
 
   async function load() {
     const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, remind_at, created_at, opened_at, sent_at, compose_duration_ms').order('created_at', { ascending: false });
@@ -141,7 +148,7 @@ export default function Dashboard() {
       const d = await r.json();
       if (!r.ok) return setNote(d.error);
       setOptions(d.options); pick(d.options[0] || '');
-    } catch { setNote('Could not reach the server. Try again.'); }
+    } catch { setNote('common.noServer'); }
     finally { setBusy(false); }
   }
   const pick = (t) => { setOriginal(t); setText(t); };
@@ -161,7 +168,7 @@ export default function Dashboard() {
       res.data?.forEach((m) => { made.current[m.phone_e164 + text] = m.id; });
       if (!error) started.current = 0;
     }
-    setNote(error ? error.message : status === 'draft' ? 'Draft saved.' : 'Saved as opened. Mark it sent in Drafts.');
+    setNote(error ? error.message : status === 'draft' ? 'note.draftSaved' : 'note.savedOpened');
     load();
   }
   async function change(id, patch) {
@@ -172,66 +179,82 @@ export default function Dashboard() {
   }
 
   return <>
-    <div className="banner">Test mode: use made-up names and chats only.</div>
     <div className="shell">
-      <aside>
-        <h1>Chativa</h1>
-        <nav>
-          {Object.entries(groups).map(([group, pages]) => [
-            <p className="nav-group-label" key={group}>{group}</p>,
-            ...pages.map((t) => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}{t === 'Reminders' && due.length > 0 && ` (${due.length})`}</button>),
-          ])}
-          <button onClick={async () => { await db().auth.signOut(); location.assign('/login'); }}>Sign out</button>
+      <aside id="sidebar">
+        <div className="side-head">
+          <div className="brand">
+            <h1>Chativa</h1>
+            <p className="email" title={email}>{email}</p>
+          </div>
+          <button type="button" className="icon-btn rail-toggle" aria-controls="sidebar" aria-expanded={!collapsed}
+            aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')} title={t(collapsed ? 'nav.expand' : 'nav.collapse')}
+            onClick={() => setRail(collapsed ? 'open' : 'collapsed')}><Icon name="chevron" /></button>
+        </div>
+        {email && <span className="avatar" role="img" aria-label={email} title={email}>{email[0].toUpperCase()}</span>}
+        <nav aria-label={t('nav.main')}>
+          {Object.entries(groups).map(([group, pages]) => <Fragment key={group}>
+            <p className="nav-group-label"><span className="label">{t(`group.${group}`)}</span></p>
+            {pages.map((p) => {
+              const count = p === 'Reminders' ? due.length : 0;
+              const label = t(`page.${p}`) + (count ? ` (${count})` : '');
+              return <button key={p} className="nav-item" title={collapsed ? label : undefined} aria-current={tab === p ? 'page' : undefined} onClick={() => setTab(p)}>
+                <Icon name={p} /><span className="label">{label}</span>{count > 0 && <span className="badge" />}
+              </button>;
+            })}
+          </Fragment>)}
+          <button className="nav-item" title={collapsed ? t('nav.signOut') : undefined} onClick={async () => { await db().auth.signOut(); location.assign('/login'); }}>
+            <Icon name="signOut" /><span className="label">{t('nav.signOut')}</span>
+          </button>
         </nav>
       </aside>
     <main>
       <PageHeader page={tab} />
-      <p role="status">{note}</p>
+      <p role="status">{note && t(...[].concat(note))}</p>
       {tab === 'Compose' ? <>
-        <p><input placeholder="Phone numbers, separated by commas" {...field('numbers')} /></p>
-        <p className="hint">For example 0812-3456-7890. Separate several numbers with commas.</p>
-        {bad.length > 0 && <p>Check these numbers: {bad.join(', ')}</p>}
-        <p><textarea rows="3" placeholder="What should the message say?" {...field('prompt')} /></p>
-        <p><textarea rows="2" placeholder="Replying to (paste their message, optional)" {...field('incoming')} /></p>
-        <p className="hint">Paste their message here so the reply answers it.</p>
+        <p><input placeholder={t('compose.numbers')} {...field('numbers', t('compose.numbers'))} /></p>
+        <p className="hint">{t('compose.numbersHint')}</p>
+        {bad.length > 0 && <p>{t('compose.badNumbers', { list: bad.join(', ') })}</p>}
+        <p><textarea rows="3" placeholder={t('common.goal')} {...field('prompt', t('common.goal'))} /></p>
+        <p><textarea rows="2" placeholder={t('compose.incoming')} {...field('incoming', t('compose.incoming'))} /></p>
+        <p className="hint">{t('compose.incomingHint')}</p>
         <div className="row">
-          {Object.entries(choices).map(([k, v]) => <select key={k} {...field(k)}>{v.map((o) => <option key={o}>{o}</option>)}</select>)}
+          {Object.entries(choices).map(([k, v]) => <select key={k} {...field(k, t(`choice.${k}`))}>{v.map((o) => <option key={o} value={o}>{t(`opt.${o}`)}</option>)}</select>)}
         </div>
-        <p><select aria-label="Style profile" value={form.profile} onChange={(e) => setForm({ ...form, profile: e.target.value, tone: profiles.find((p) => p.id === e.target.value)?.default_tone || prefs.tone })}>
-          <option value="">No style profile</option>
+        <p><select aria-label={t('common.styleProfile')} value={form.profile} onChange={(e) => setForm({ ...form, profile: e.target.value, tone: profiles.find((p) => p.id === e.target.value)?.default_tone || prefs.tone })}>
+          <option value="">{t('common.noProfile')}</option>
           {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select></p>
-        <button onClick={generate} disabled={busy}>{busy ? 'Writing…' : 'Write 3 options'}</button>
+        <button onClick={generate} disabled={busy}>{t(busy ? 'common.writing' : 'compose.write')}</button>
         {options.length > 0 && <>
-          <div className="row">{options.map((o, i) => <button key={i} onClick={() => pick(o)}>Option {i + 1}</button>)}</div>
+          <div className="row">{options.map((o, i) => <button key={i} onClick={() => pick(o)}>{t('compose.option', { n: i + 1 })}</button>)}</div>
           <div className="bubble">
-            <textarea aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} />
+            <textarea aria-label={t('compose.message')} value={text} onChange={(e) => setText(e.target.value)} />
             <div className="preview">{format(text)}</div>
           </div>
           {phones.map((p) => <Send key={p} phone={p} name={names[p]} text={text} onOpen={() => save('opened', [p])} />)}
-          <label><input type="checkbox" checked={train} onChange={(e) => setTrain(e.target.checked)} /> Use for training </label>
-          <button disabled={!phones.length} onClick={() => save('draft')}>Save draft</button>
+          <label><input type="checkbox" checked={train} onChange={(e) => setTrain(e.target.checked)} /> {t('common.useForTraining')} </label>
+          <button disabled={!phones.length} onClick={() => save('draft')}>{t('common.save')}</button>
         </>}
       </> : tab === 'Drafts' ? <>
-        <select aria-label="Filter by status" value={filter} onChange={(e) => setFilter(e.target.value)}>
-          {['all', 'draft', 'ready', 'opened', 'sent', 'archived'].map((s) => <option key={s}>{s}</option>)}
+        <select aria-label={t('drafts.filter')} value={filter} onChange={(e) => setFilter(e.target.value)}>
+          {['all', 'draft', 'ready', 'opened', 'sent', 'archived'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
         </select>
-        {!rows.some((m) => !m.imported) && <p>No drafts yet. Write a message and save it. <button onClick={() => setTab('Compose')}>Go to Compose</button></p>}
+        {!rows.some((m) => !m.imported) && <p>{t('drafts.empty')} <button onClick={() => setTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
         {rows.filter((m) => !m.imported && (filter === 'all' || m.status === filter)).map((m) => <div className="bubble" key={m.id}>
-          <textarea aria-label="Draft message" value={m.final_text} onChange={(e) => setRows(rows.map((r) => r.id === m.id ? { ...r, final_text: e.target.value } : r))} onBlur={() => change(m.id, { final_text: m.final_text })} />
+          <textarea aria-label={t('drafts.message')} value={m.final_text} onChange={(e) => setRows(rows.map((r) => r.id === m.id ? { ...r, final_text: e.target.value } : r))} onBlur={() => change(m.id, { final_text: m.final_text })} />
           <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })} />
           <div className="row">
-            <span>Status: {m.status}</span>
+            <span>{t('drafts.status', { status: t(`status.${m.status}`) })}</span>
             <RemindInput message={m} change={change} />
-            <select aria-label="Style profile for this message" value={m.style_profile_id || ''} onChange={(e) => change(m.id, { style_profile_id: e.target.value || null })}>
-              <option value="">No style profile</option>
+            <select aria-label={t('drafts.profileFor')} value={m.style_profile_id || ''} onChange={(e) => change(m.id, { style_profile_id: e.target.value || null })}>
+              <option value="">{t('common.noProfile')}</option>
               {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
-            <button onClick={() => change(m.id, { status: 'ready' })}>Mark as ready</button>
-            <button onClick={() => change(m.id, { status: 'sent' })}>Mark as sent</button>
-            <button onClick={() => change(m.id, { status: 'archived' })}>Archive</button>
-            <button onClick={() => confirm('Delete this message?') && change(m.id)}>Delete</button>
-            <label><input type="checkbox" style={{ width: 'auto' }} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} /> Use for training</label>
+            <button onClick={() => change(m.id, { status: 'ready' })}>{t('drafts.markReady')}</button>
+            <button onClick={() => change(m.id, { status: 'sent' })}>{t('common.markSent')}</button>
+            <button onClick={() => change(m.id, { status: 'archived' })}>{t('drafts.archive')}</button>
+            <button onClick={() => confirm(t('drafts.confirmDelete')) && change(m.id)}>{t('common.delete')}</button>
+            <label><input type="checkbox" style={{ width: 'auto' }} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} /> {t('common.useForTraining')}</label>
           </div>
         </div>)}
       </> : tab === 'Contacts' ? <Contacts contacts={contacts} messages={rows} country={prefs.country} reload={loadContacts} say={setNote} go={setTab} />

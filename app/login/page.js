@@ -1,22 +1,52 @@
 'use client';
 import { useState } from 'react';
 import { db } from '../../lib/supabase';
+import Icon, { Flag } from '../Icons';
+import ThemeButton from '../ThemeButton';
+import { usePrefs } from '../PrefsProvider';
+
+const known = ['invalid_credentials', 'email_not_confirmed', 'over_request_rate_limit'];
+
 export default function Login() {
-  const [error, setError] = useState('');
+  const { t, lang, setLang } = usePrefs();
+  // Kept as the error itself, so its message follows a language switch.
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
   async function signIn(e) {
     e.preventDefault();
     const f = new FormData(e.target);
+    setBusy(true); setError(null);
     const { error } = await db().auth.signInWithPassword({ email: f.get('email'), password: f.get('password') });
-    if (error) setError(error.message); else location.assign('/');
+    if (error) { setError(error); setBusy(false); } else location.assign('/');
   }
-  return <main style={{ maxWidth: 380, paddingTop: '12vh' }}>
-    <h1>Chativa</h1>
-    <p className="page-note"><b>Chativa</b> helps you generate personalized WhatsApp messages trained on your past chats and launch them via <code>wa.me</code> links or QR codes. Sign in with your tester account to continue.</p>
-    <form onSubmit={signIn}>
-      <p><input name="email" type="email" placeholder="Email" aria-label="Email" required /></p>
-      <p><input name="password" type="password" placeholder="Password" aria-label="Password" required /></p>
-      <button>Sign in</button>
-      <p role="alert">{error}</p>
-    </form>
+  const message = !error ? '' : known.includes(error.code) ? t(`login.error.${error.code}`)
+    : error.name === 'AuthRetryableFetchError' ? t('login.error.network') : error.message;
+
+  // tabIndex lets a tap outside the description close it on phones.
+  return <main className="login-page" tabIndex={-1}>
+    <div className="login-tools">
+      <button type="button" className="icon-btn" aria-label={t('login.switchLang')} title={t('login.switchLang')} onClick={() => setLang(lang === 'en' ? 'id' : 'en')}><Flag lang={lang} /></button>
+      <ThemeButton />
+    </div>
+    <div className="login-card">
+      <h1>Chativa</h1>
+      <div className="about">
+        <button type="button" className="about-trigger" aria-describedby="about-chativa"
+          onClick={(e) => e.currentTarget.focus()} onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}>
+          {t('login.about')} <Icon name="info" />
+        </button>
+        <div className="popover" role="tooltip" id="about-chativa"><div>
+          <p>{t('login.description')}</p>
+          <ol>{[1, 2, 3].map((n) => <li key={n}>{t(`login.how${n}`)}</li>)}</ol>
+          <p>{t('login.tester')}</p>
+        </div></div>
+      </div>
+      <form onSubmit={signIn}>
+        <p><input name="email" type="email" autoComplete="email" placeholder={t('login.email')} aria-label={t('login.email')} required /></p>
+        <p><input name="password" type="password" autoComplete="current-password" placeholder={t('login.password')} aria-label={t('login.password')} required /></p>
+        <button className="submit" disabled={busy}>{t(busy ? 'login.signingIn' : 'login.signIn')}</button>
+        <p role="alert">{message}</p>
+      </form>
+    </div>
   </main>;
 }

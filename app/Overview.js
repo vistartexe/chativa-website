@@ -1,20 +1,22 @@
 'use client';
 import { summary } from '../lib/stats';
-const percent = (n) => n === null ? 'No data yet' : `${Math.round(n * 100)}%`;
+import { usePrefs } from './PrefsProvider';
 
 export default function Overview({ messages, go }) {
+  const { t } = usePrefs();
   const s = summary(messages);
+  const percent = (n) => n === null ? t('overview.noData') : `${Math.round(n * 100)}%`;
   return <>
     <dl>
-      {[['Drafts pending', s.pending], ['Messages sent', s.sent], ['Reminders due', s.due], ['Saved messages opened', percent(s.openRate)],
-        ['Average time to save or open', s.seconds === null ? 'No data yet' : `${Math.round(s.seconds)} seconds`]]
-        .map(([label, value]) => <div className="stat" key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      {[['overview.pending', s.pending], ['overview.sent', s.sent], ['overview.due', s.due], ['overview.openRate', percent(s.openRate)],
+        ['overview.time', s.seconds === null ? t('overview.noData') : t('overview.seconds', { n: Math.round(s.seconds) })]]
+        .map(([label, value]) => <div className="stat" key={label}><dt>{t(label)}</dt><dd>{value}</dd></div>)}
     </dl>
-    <h3>How much you edit AI drafts, by week</h3>
-    {!s.weeks.length && <p>Save a message to start the trend. <button onClick={() => go('Compose')}>Go to Compose</button></p>}
+    <h3>{t('overview.trend')}</h3>
+    {!s.weeks.length && <p>{t('overview.startTrend')} <button onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
     {s.weeks.map((w) => <div className="stat" key={w.week}>
-      <span>Week of {w.week}</span>
-      <meter min="0" max="1" value={w.edited} aria-label={`Edited in week of ${w.week}`} />
+      <span>{t('overview.week', { week: w.week })}</span>
+      <meter min="0" max="1" value={w.edited} aria-label={t('overview.editedIn', { week: w.week })} />
       <span>{percent(w.edited)}</span>
     </div>)}
   </>;
