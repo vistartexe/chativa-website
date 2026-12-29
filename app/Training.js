@@ -42,14 +42,18 @@ export default function Training({ messages, profiles, change, reload, say, go }
   return <>
     <p><input type="file" accept=".txt" aria-label={t('training.file')} onChange={async (e) => { const f = e.target.files[0]; if (f) { setRaw(await f.text()); setMe(''); } }} /></p>
     <p><textarea rows="5" aria-label={t('training.text')} placeholder={t('training.textPlaceholder')} value={raw} onChange={(e) => setRaw(e.target.value)} /></p>
-    {senders.length > 0 && <p><select aria-label={t('training.yourName')} value={me} onChange={(e) => setMe(e.target.value)}>
-      <option value="">{t('training.whichName')}</option>{senders.map((s) => <option key={s}>{s}</option>)}
-    </select></p>}
+    {senders.length > 0 && <p><label className="field-label">{t('training.yourName')}
+      <select value={me} onChange={(e) => setMe(e.target.value)}>
+        <option value="">{t('training.whichName')}</option>{senders.map((s) => <option key={s}>{s}</option>)}
+      </select>
+    </label></p>}
     <p><input aria-label={t('training.hideLabel')} placeholder={t('training.hidePlaceholder')} value={hide} onChange={(e) => setHide(e.target.value)} /></p>
-    <p><select aria-label={t('training.importProfile')} value={profile} onChange={(e) => setProfile(e.target.value)}>
-      <option value="">{t(profiles.length ? 'training.chooseProfile' : 'training.addProfile')}</option>
-      {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-    </select></p>
+    <p><label className="field-label">{t('training.importProfile')}
+      <select value={profile} onChange={(e) => setProfile(e.target.value)}>
+        <option value="">{t(profiles.length ? 'training.chooseProfile' : 'training.addProfile')}</option>
+        {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+    </label></p>
     {clean.length > 0 && <>
       <p>{t(mine.length > 300 ? 'training.readyLatest' : 'training.ready', { n: clean.length })}</p>
       {clean.slice(-3).map((s, i) => <div className="bubble" key={i} style={{ whiteSpace: 'pre-wrap' }}>{s}</div>)}

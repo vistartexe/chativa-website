@@ -29,7 +29,7 @@ export default function Login() {
       <ThemeButton />
     </div>
     <div className="login-card">
-      <img src="/assets/chativa.png" alt="Chativa" className="login-logo" />
+      <img src="/chativa.png" alt="Chativa" className="login-logo" />
       <h1>Chativa</h1>
       <div className="about">
         <button type="button" className="about-trigger" aria-describedby="about-chativa"

@@ -18,7 +18,9 @@ export default function Profiles({ profiles, messages, tones, reload, distill, s
   return <>
     <div className="row">
       <input aria-label={t('profiles.name')} placeholder={t('profiles.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} />
-      <select aria-label={t('profiles.tone')} value={tone} onChange={(e) => setTone(e.target.value)}>{tones.map((o) => <option key={o} value={o}>{t(`opt.${o}`)}</option>)}</select>
+      <label className="field-label">{t('profiles.tone')}
+        <select value={tone} onChange={(e) => setTone(e.target.value)}>{tones.map((o) => <option key={o} value={o}>{t(`opt.${o}`)}</option>)}</select>
+      </label>
       <button disabled={!name.trim()} onClick={async () => await run(table().insert({ name: name.trim(), default_tone: tone })) && setName('')}>{t('profiles.add')}</button>
     </div>
     {!profiles.length && <p>{t('profiles.empty')} <button className="inline-action" onClick={() => go('Training Data')}>{t('common.goTo', { page: t('page.Training Data') })}</button></p>}

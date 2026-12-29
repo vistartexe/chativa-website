@@ -50,18 +50,31 @@ export default function Batch({ prefs, profiles, names, Send, reload, say }) {
     say(error ? error.message : ['batch.saved', { n: fresh.length }]);
     reload();
   }
+  function downloadTemplate() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['phone,name,company\n0812-3456-7890,Sari,Toko Maju\n'], { type: 'text/csv' }));
+    a.download = 'chativa-batch-template.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  }
   return <>
-    <p><input type="file" accept=".csv" aria-label={t('batch.file')} onChange={async (e) => { const f = e.target.files[0]; if (f) setCsv(await f.text()); }} /></p>
-    <p><textarea rows="5" aria-label={t('batch.recipients')} placeholder={'phone,name,company\n0812-3456-7890,Sari,Toko Maju'} value={csv} onChange={(e) => setCsv(e.target.value)} /></p>
+    <div className="row">
+      <input className="file-input" type="file" accept=".csv" aria-label={t('batch.file')} onChange={async (e) => { const f = e.target.files[0]; if (f) setCsv(await f.text()); }} />
+      <button type="button" onClick={downloadTemplate}>{t('batch.downloadTemplate')}</button>
+    </div>
+    <div className="divider-or"><span>{t('common.or')}</span></div>
+    <p><textarea rows="5" aria-label={t('batch.recipients')} placeholder={'{{phone}},{{name}},{{company}}\n0812-3456-7890,Sari,Toko Maju'} value={csv} onChange={(e) => setCsv(e.target.value)} /></p>
     {all.length > 0 && all[0].phone === undefined && <p>{t('batch.needPhone')}</p>}
     {all.length > 100 && <p>{t('batch.limit', { n: all.length })}</p>}
     <p className="hint">{t('batch.hint')}</p>
     <p><input aria-label={t('batch.goal')} placeholder={t('common.goal')} value={prompt} onChange={(e) => setPrompt(e.target.value)} /></p>
     <div className="row">
-      <select aria-label={t('common.styleProfile')} value={profile} onChange={(e) => setProfile(e.target.value)}>
-        <option value="">{t('common.noProfile')}</option>
-        {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
+      <label className="field-label">{t('common.styleProfile')}
+        <select value={profile} onChange={(e) => setProfile(e.target.value)}>
+          <option value="">{t('common.noProfile')}</option>
+          {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
       <button disabled={busy || !prompt.trim()} onClick={draft}>{t(busy ? 'common.writing' : 'batch.writeTemplate')}</button>
     </div>
     <p><textarea rows="4" aria-label={t('batch.template')} placeholder={t('batch.templatePlaceholder')} value={template} onChange={(e) => setTemplate(e.target.value)} /></p>

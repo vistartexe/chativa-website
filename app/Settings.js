@@ -2,12 +2,13 @@
 import { useState } from 'react';
 import { db } from '../lib/supabase';
 import Icon, { Flag } from './Icons';
+import { countries } from '../lib/wa';
 import { usePrefs } from './PrefsProvider';
-const countries = { ID: 62, MY: 60, SG: 65, AU: 61, IN: 91, GB: 44, US: 1 };
 
 export default function Settings({ values, choices, onSaved, say }) {
   const { t, theme, setTheme, lang, setLang } = usePrefs();
   const [v, setV] = useState(values);
+  const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
   const region = new Intl.DisplayNames([lang], { type: 'region' });
   const pick = (k, label, options) => <p className="settings-default"><label>{label} <select value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })}>{options.map(([val, text]) => <option key={val} value={val}>{text}</option>)}</select></label></p>;
   async function save() {
@@ -20,8 +21,8 @@ export default function Settings({ values, choices, onSaved, say }) {
       <h3>{t('settings.appearance')}</h3>
       <div className="row">
         <span id="theme-label">{t('settings.theme')}</span>
-        <span className={`segmented theme-switch ${theme === 'dark' ? 'is-dark' : 'is-light'}`} role="group" aria-labelledby="theme-label">
-          {[['light', 'sun'], ['dark', 'moon']].map(([name, icon]) => <button key={name} type="button" aria-pressed={theme === name} onClick={() => setTheme(name)}><Icon name={icon} />{t(`settings.${name}`)}</button>)}
+        <span className={`segmented theme-switch ${theme === 'dark' ? 'is-dark' : 'is-light'}`} role="group" aria-labelledby="theme-label" onClick={toggleTheme}>
+          {[['light', 'sun'], ['dark', 'moon']].map(([name, icon]) => <button key={name} type="button" aria-pressed={theme === name}><Icon name={icon} />{t(`settings.${name}`)}</button>)}
         </span>
       </div>
       <div className="row">

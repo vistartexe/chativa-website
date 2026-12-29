@@ -1,5 +1,8 @@
 'use client';
+import { useRef, useState } from 'react';
 import { isDue } from '../lib/stats';
+import { notifyOn, setNotify } from '../lib/prefs';
+import Icon from './Icons';
 import { usePrefs } from './PrefsProvider';
 
 export function RemindInput({ message, change }) {
@@ -12,12 +15,29 @@ export function RemindInput({ message, change }) {
 
 export default function Reminders({ messages, names, change, Send, say, go }) {
   const { t, lang } = usePrefs();
+  const [enabled, setEnabled] = useState(notifyOn);
+  const [shaking, setShaking] = useState(false);
+  const shakeTimer = useRef(0);
+  async function toggle() {
+    clearTimeout(shakeTimer.current);
+    if (enabled) {
+      setNotify(false); setEnabled(false); setShaking(false);
+      return say('reminders.off');
+    }
+    setShaking(true);
+    shakeTimer.current = setTimeout(() => setShaking(false), 500);
+    const granted = typeof Notification !== 'undefined'
+      && (Notification.permission === 'granted' || await Notification.requestPermission() === 'granted');
+    if (!granted) return say('reminders.blocked');
+    setNotify(true); setEnabled(true); say('reminders.on');
+  }
   const list = messages.filter((m) => m.remind_at && !['sent', 'archived'].includes(m.status))
     .sort((a, b) => new Date(a.remind_at) - new Date(b.remind_at));
   return <>
     <p>{t('reminders.openOnly')}</p>
-    <button onClick={async () => say(typeof Notification !== 'undefined' && await Notification.requestPermission() === 'granted'
-      ? 'reminders.on' : 'reminders.blocked')}>{t('reminders.enable')}</button>
+    <button type="button" className={enabled ? 'notif-btn is-on' : 'notif-btn'} onClick={toggle}>
+      <Icon name="bell" className={shaking ? 'bell-shake' : ''} />{t(enabled ? 'reminders.disable' : 'reminders.enable')}
+    </button>
     {!list.length && <p>{t('reminders.empty')} <button className="inline-action" onClick={() => go('Drafts')}>{t('common.goTo', { page: t('page.Drafts') })}</button></p>}
     {list.map((m) => <div className="bubble" key={m.id}>
       <p>{isDue(m) ? <b>{t('reminders.due')}</b> : new Date(m.remind_at).toLocaleString(lang === 'id' ? 'id-ID' : undefined)}</p>
