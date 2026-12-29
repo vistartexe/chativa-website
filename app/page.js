@@ -7,6 +7,7 @@ import Contacts from './Contacts';
 import Settings from './Settings';
 import Profiles from './Profiles';
 import Training from './Training';
+import Batch from './Batch';
 
 const choices = {
   tone: ['Friendly', 'Casual', 'Professional', 'Persuasive'],
@@ -14,7 +15,7 @@ const choices = {
   length: ['Short', 'Medium', 'Long'],
   emoji: ['A few', 'None', 'Many'],
 };
-const sections = { Overview: 5, Compose: 0, Batch: 4, Drafts: 0, Contacts: 0, 'Style Profiles': 0, 'Training Data': 0, Reminders: 5, Settings: 0 };
+const sections = { Overview: 5, Compose: 0, Batch: 0, Drafts: 0, Contacts: 0, 'Style Profiles': 0, 'Training Data': 0, Reminders: 5, Settings: 0 };
 const format = (t) => t.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) => {
   if (i % 2 === 0) return s;
   const Tag = { '*': 'b', _: 'i', '~': 's' }[s[0]];
@@ -188,6 +189,7 @@ export default function Dashboard() {
       : tab === 'Settings' ? <Settings key={JSON.stringify(prefs)} values={prefs} choices={choices} onSaved={apply} say={setNote} />
       : tab === 'Style Profiles' ? <Profiles profiles={profiles} messages={rows} tones={choices.tone} reload={loadProfiles} distill={distill} say={setNote} />
       : tab === 'Training Data' ? <Training messages={rows} profiles={profiles} change={change} reload={load} say={setNote} />
+      : tab === 'Batch' ? <Batch prefs={prefs} profiles={profiles} names={names} Send={Send} reload={load} say={setNote} />
       : <p>{tab} isn’t built yet. It’s planned for step {sections[tab]} of the build.</p>}
     </main>
     </div>
