@@ -1,4 +1,13 @@
 # Chativa
+## How to use Chativa
+1. Settings: pick your country code, language and tone.
+2. Optional: add contacts, or add a style profile and import a chat in Training Data.
+3. Compose: enter a number and your goal, then write 3 options.
+4. Edit, then open in WhatsApp (you tap Send), show a QR code or save a draft.
+5. Drafts: mark messages as sent. Approved messages with training on teach the AI.
+
+The in-app Guide page covers the same steps.
+
 ## Setup
 1. In the Supabase SQL editor, run once each, in order: `supabase/schema.sql`, `step2.sql`, `step3.sql`, `step4.sql`, `step5.sql`.
 2. Authentication settings: turn OFF "Allow new users to sign up", then add testers under Users.

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { db } from '../lib/supabase';
 import { approved } from '../lib/wa';
 
-export default function Profiles({ profiles, messages, tones, reload, distill, say }) {
+export default function Profiles({ profiles, messages, tones, reload, distill, say, go }) {
   const [name, setName] = useState('');
   const [tone, setTone] = useState(tones[0]);
   async function run(query) {
@@ -19,7 +19,7 @@ export default function Profiles({ profiles, messages, tones, reload, distill, s
       <select aria-label="Default tone" value={tone} onChange={(e) => setTone(e.target.value)}>{tones.map((t) => <option key={t}>{t}</option>)}</select>
       <button disabled={!name.trim()} onClick={async () => await run(table().insert({ name: name.trim(), default_tone: tone })) && setName('')}>Add profile</button>
     </div>
-    {!profiles.length && <p>No profiles yet. Add one, then choose it in Compose or on a draft.</p>}
+    {!profiles.length && <p>No profiles yet. Name one above, then assign drafts to it or import a chat. <button onClick={() => go('Training Data')}>Go to Training Data</button></p>}
     {profiles.map((p) => {
       const count = messages.filter((m) => m.style_profile_id === p.id && approved(m)).length;
       return <section key={p.id}>

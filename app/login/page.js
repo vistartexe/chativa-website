@@ -11,7 +11,7 @@ export default function Login() {
   }
   return <main style={{ maxWidth: 380, paddingTop: '12vh' }}>
     <h1>Chativa</h1>
-    <p className="bubble">Sign in to write your next message.</p>
+    <p className="page-note"><b>Chativa</b> helps you generate personalized WhatsApp messages trained on your past chats and launch them via <code>wa.me</code> links or QR codes. Sign in with your tester account to continue.</p>
     <form onSubmit={signIn}>
       <p><input name="email" type="email" placeholder="Email" aria-label="Email" required /></p>
       <p><input name="password" type="password" placeholder="Password" aria-label="Password" required /></p>

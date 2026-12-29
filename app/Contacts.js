@@ -4,7 +4,7 @@ import { db } from '../lib/supabase';
 import { normalize } from '../lib/wa';
 const empty = { display_name: '', phone_e164: '', tags: '', notes: '' };
 
-export default function Contacts({ contacts, messages, country, reload, say }) {
+export default function Contacts({ contacts, messages, country, reload, say, go }) {
   const [form, setForm] = useState(empty);
   const [open, setOpen] = useState('');
   const field = (k, label) => <p><input aria-label={label} placeholder={label} value={form[k] || ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></p>;
@@ -28,12 +28,13 @@ export default function Contacts({ contacts, messages, country, reload, say }) {
     {field('display_name', 'Name')}
     {field('phone_e164', 'Phone number')}
     {field('tags', 'Tags, separated by commas')}
+    <p className="hint">Tags help you recognise groups, such as client or supplier.</p>
     {field('notes', 'Notes')}
     <div className="row">
       <button onClick={save}>{form.id ? 'Save changes' : 'Add contact'}</button>
       {form.id && <button onClick={() => setForm(empty)}>Cancel</button>}
     </div>
-    {!contacts.length && <p>No contacts yet. Add one to name a number and see its messages.</p>}
+    {!contacts.length && <p>No contacts yet. Add one here or start writing in Compose. <button onClick={() => go('Compose')}>Go to Compose</button></p>}
     {contacts.map((c) => <section key={c.id}>
       <h3>{c.display_name || 'No name'} +{c.phone_e164}</h3>
       <p>{[c.tags.join(', '), c.notes].filter(Boolean).join('. ')}</p>

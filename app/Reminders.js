@@ -8,14 +8,14 @@ export function RemindInput({ message, change }) {
     onBlur={(e) => e.target.value !== local && change(message.id, { remind_at: e.target.value ? new Date(e.target.value).toISOString() : null })} /></label>;
 }
 
-export default function Reminders({ messages, names, change, Send, say }) {
+export default function Reminders({ messages, names, change, Send, say, go }) {
   const list = messages.filter((m) => m.remind_at && !['sent', 'archived'].includes(m.status))
     .sort((a, b) => new Date(a.remind_at) - new Date(b.remind_at));
   return <>
     <p>Reminders appear only while Chativa is open in a browser tab.</p>
     <button onClick={async () => say(typeof Notification !== 'undefined' && await Notification.requestPermission() === 'granted'
       ? 'Notifications are on.' : 'This browser isn’t allowing notifications. Due reminders still show here.')}>Turn on notifications</button>
-    {!list.length && <p>No reminders. Set one on any draft.</p>}
+    {!list.length && <p>No reminders yet. Set a time on any saved draft. <button onClick={() => go('Drafts')}>Go to Drafts</button></p>}
     {list.map((m) => <div className="bubble" key={m.id}>
       <p>{isDue(m) ? <b>Due now</b> : new Date(m.remind_at).toLocaleString()}</p>
       <div style={{ whiteSpace: 'pre-wrap' }}>{m.final_text}</div>

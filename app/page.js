@@ -9,6 +9,8 @@ import Profiles from './Profiles';
 import Training from './Training';
 import Batch from './Batch';
 import Overview from './Overview';
+import Guide from './Guide';
+import PageHeader from './PageHeader';
 import Reminders, { RemindInput } from './Reminders';
 import { isDue } from '../lib/stats';
 
@@ -18,7 +20,12 @@ const choices = {
   length: ['Short', 'Medium', 'Long'],
   emoji: ['A few', 'None', 'Many'],
 };
-const sections = { Overview: 0, Compose: 0, Batch: 0, Drafts: 0, Contacts: 0, 'Style Profiles': 0, 'Training Data': 0, Reminders: 0, Settings: 0 };
+const groups = {
+  'Start Here': ['Guide', 'Overview'],
+  'Write & Send': ['Compose', 'Batch', 'Drafts', 'Reminders'],
+  'Teach the AI': ['Contacts', 'Style Profiles', 'Training Data'],
+  Preferences: ['Settings'],
+};
 const format = (t) => t.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) => {
   if (i % 2 === 0) return s;
   const Tag = { '*': 'b', _: 'i', '~': 's' }[s[0]];
@@ -96,6 +103,7 @@ export default function Dashboard() {
     if (p) { tried.current.add(p.id); distill(p.id); }
   }, [rows, profiles]);
   const made = useRef({});
+  const landed = useRef(false);
   const notified = useRef(new Set());
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -120,7 +128,10 @@ export default function Dashboard() {
 
   async function load() {
     const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, remind_at, created_at, opened_at, sent_at, compose_duration_ms').order('created_at', { ascending: false });
-    if (error) setNote(error.message); else setRows(data);
+    if (error) setNote(error.message); else {
+      setRows(data);
+      if (!landed.current) { landed.current = true; if (!data.length) setTab('Guide'); }
+    }
   }
 
   async function generate() {
@@ -166,18 +177,23 @@ export default function Dashboard() {
       <aside>
         <h1>Chativa</h1>
         <nav>
-          {Object.keys(sections).map((t) => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}{t === 'Reminders' && due.length > 0 && ` (${due.length})`}</button>)}
+          {Object.entries(groups).map(([group, pages]) => [
+            <p className="nav-group-label" key={group}>{group}</p>,
+            ...pages.map((t) => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}{t === 'Reminders' && due.length > 0 && ` (${due.length})`}</button>),
+          ])}
           <button onClick={async () => { await db().auth.signOut(); location.assign('/login'); }}>Sign out</button>
         </nav>
       </aside>
     <main>
-      <h2>{tab}</h2>
+      <PageHeader page={tab} />
       <p role="status">{note}</p>
       {tab === 'Compose' ? <>
         <p><input placeholder="Phone numbers, separated by commas" {...field('numbers')} /></p>
+        <p className="hint">For example 0812-3456-7890. Separate several numbers with commas.</p>
         {bad.length > 0 && <p>Check these numbers: {bad.join(', ')}</p>}
         <p><textarea rows="3" placeholder="What should the message say?" {...field('prompt')} /></p>
         <p><textarea rows="2" placeholder="Replying to (paste their message, optional)" {...field('incoming')} /></p>
+        <p className="hint">Paste their message here so the reply answers it.</p>
         <div className="row">
           {Object.entries(choices).map(([k, v]) => <select key={k} {...field(k)}>{v.map((o) => <option key={o}>{o}</option>)}</select>)}
         </div>
@@ -200,7 +216,7 @@ export default function Dashboard() {
         <select aria-label="Filter by status" value={filter} onChange={(e) => setFilter(e.target.value)}>
           {['all', 'draft', 'ready', 'opened', 'sent', 'archived'].map((s) => <option key={s}>{s}</option>)}
         </select>
-        {!rows.some((m) => !m.imported) && <p>No drafts yet. Write a message in Compose and save it.</p>}
+        {!rows.some((m) => !m.imported) && <p>No drafts yet. Write a message and save it. <button onClick={() => setTab('Compose')}>Go to Compose</button></p>}
         {rows.filter((m) => !m.imported && (filter === 'all' || m.status === filter)).map((m) => <div className="bubble" key={m.id}>
           <textarea aria-label="Draft message" value={m.final_text} onChange={(e) => setRows(rows.map((r) => r.id === m.id ? { ...r, final_text: e.target.value } : r))} onBlur={() => change(m.id, { final_text: m.final_text })} />
           <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })} />
@@ -218,13 +234,14 @@ export default function Dashboard() {
             <label><input type="checkbox" style={{ width: 'auto' }} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} /> Use for training</label>
           </div>
         </div>)}
-      </> : tab === 'Contacts' ? <Contacts contacts={contacts} messages={rows} country={prefs.country} reload={loadContacts} say={setNote} />
+      </> : tab === 'Contacts' ? <Contacts contacts={contacts} messages={rows} country={prefs.country} reload={loadContacts} say={setNote} go={setTab} />
       : tab === 'Settings' ? <Settings key={JSON.stringify(prefs)} values={prefs} choices={choices} onSaved={apply} say={setNote} />
-      : tab === 'Style Profiles' ? <Profiles profiles={profiles} messages={rows} tones={choices.tone} reload={loadProfiles} distill={distill} say={setNote} />
-      : tab === 'Training Data' ? <Training messages={rows} profiles={profiles} change={change} reload={load} say={setNote} />
+      : tab === 'Style Profiles' ? <Profiles profiles={profiles} messages={rows} tones={choices.tone} go={setTab} reload={loadProfiles} distill={distill} say={setNote} />
+      : tab === 'Training Data' ? <Training go={setTab} messages={rows} profiles={profiles} change={change} reload={load} say={setNote} />
       : tab === 'Batch' ? <Batch prefs={prefs} profiles={profiles} names={names} Send={Send} reload={load} say={setNote} />
-      : tab === 'Reminders' ? <Reminders messages={rows} names={names} change={change} Send={Send} say={setNote} />
-      : <Overview messages={rows} />}
+      : tab === 'Reminders' ? <Reminders go={setTab} messages={rows} names={names} change={change} Send={Send} say={setNote} />
+      : tab === 'Guide' ? <Guide go={setTab} />
+      : <Overview messages={rows} go={setTab} />}
     </main>
     </div>
   </>;

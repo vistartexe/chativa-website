@@ -53,6 +53,7 @@ export default function Batch({ prefs, profiles, names, Send, reload, say }) {
     <p><textarea rows="5" aria-label="Recipients" placeholder={'phone,name,company\n0812-3456-7890,Sari,Toko Maju'} value={csv} onChange={(e) => setCsv(e.target.value)} /></p>
     {all.length > 0 && all[0].phone === undefined && <p>The first line needs a column named phone.</p>}
     {all.length > 100 && <p>Only the first 100 of {all.length} rows are used.</p>}
+    <p className="hint">The first line names the columns. In the template, {'{{name}}'} is replaced with each person’s name.</p>
     <p><input aria-label="Message goal" placeholder="What should the message say?" value={prompt} onChange={(e) => setPrompt(e.target.value)} /></p>
     <div className="row">
       <select aria-label="Style profile" value={profile} onChange={(e) => setProfile(e.target.value)}>

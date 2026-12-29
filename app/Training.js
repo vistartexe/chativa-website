@@ -4,7 +4,7 @@ import { db } from '../lib/supabase';
 import { approved, mask } from '../lib/wa';
 import { parseChat, anonymize } from '../lib/chat';
 
-export default function Training({ messages, profiles, change, reload, say }) {
+export default function Training({ messages, profiles, change, reload, say, go }) {
   const [raw, setRaw] = useState('');
   const [me, setMe] = useState('');
   const [hide, setHide] = useState('');
@@ -58,6 +58,8 @@ export default function Training({ messages, profiles, change, reload, say }) {
     </div>
     <p>The export holds approved messages written in Chativa, not imports.</p>
     <h3>Saved messages</h3>
+    <p className="hint">Untick a message to keep it out of the AI’s memory.</p>
+    {!messages.length && <p>Nothing saved yet. Import a chat above or write a message. <button onClick={() => go('Compose')}>Go to Compose</button></p>}
     {messages.slice(0, 200).map((m) => <div className="row" key={m.id}>
       <label><input type="checkbox" checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} /> {m.final_text.slice(0, 100)}</label>
       {m.imported ? <button onClick={() => change(m.id)}>Delete</button> : <small>{m.status}</small>}
