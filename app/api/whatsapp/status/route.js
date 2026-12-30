@@ -1,4 +1,4 @@
-import { session, fail } from '../../../../lib/gemini';
+import { session, fail } from '../../../../lib/api-user';
 import { checkGatewayHealth } from '../../../../lib/gateway';
 
 export async function GET() {

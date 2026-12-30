@@ -1,4 +1,4 @@
-import { session, fail } from '../../../../lib/gemini';
+import { session, fail } from '../../../../lib/api-user';
 import { put, deliver, claim } from '../../../../lib/outbox';
 import { isGatewayConfigured } from '../../../../lib/gateway';
 
