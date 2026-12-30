@@ -29,8 +29,10 @@ The in-app Guide page covers the same steps.
 ## Notes
 - Similar-message search uses the recipient's history (single number only) and the chosen style profile. If it fails, recent messages are used.
 - Reminders only appear while the app is open.
-- Uses plain CSS and JavaScript. No WhatsApp Cloud API.
+- Uses plain CSS and JavaScript. Direct sending uses a local Baileys gateway.
 
 ## Direct and scheduled sending
-Run `supabase/step6.sql`, then set the WhatsApp, cron and service role variables from `.env.example`.
+Run `supabase/step6.sql`, then set the gateway (`WA_GATEWAY_URL`, `WA_GATEWAY_KEY`), cron and service role variables from `.env.example`.
 `vercel.json` runs the worker once a day (the Hobby limit). For 10 to 60 minute schedules, either use Pro and set `* * * * *`, or have an external cron call `/api/cron/send-scheduled` every 1 to 5 minutes with `Authorization: Bearer <CRON_SECRET>`.
+
+Start `wa-gateway` first (`node --env-file=.env server.js`). The gateway is on `127.0.0.1`, so sending and scheduling only work when Chativa runs on the same computer, not on Vercel. Locally, call the cron URL yourself (for example with Windows Task Scheduler).

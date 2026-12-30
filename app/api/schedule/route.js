@@ -1,10 +1,10 @@
 import { session, fail } from '../../../lib/api-user';
 import { put } from '../../../lib/outbox';
-import { isWhatsAppConfigured } from '../../../lib/whatsapp-api';
+import { isGatewayConfigured } from '../../../lib/gateway';
 export async function POST(req) {
   const sb = await session();
   if (!sb) return fail('Not signed in.', 401);
-  if (!isWhatsAppConfigured()) return fail('WhatsApp Cloud API is not configured.', 503);
+  if (!isGatewayConfigured()) return fail('WhatsApp gateway is not configured.', 503);
   const b = await req.json();
   const at = new Date(b.scheduledAt);
   if (!(at > Date.now())) return fail('Pick a time in the future.');

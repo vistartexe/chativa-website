@@ -15,6 +15,7 @@ export function RemindInput({ message, change }) {
 
 export default function Reminders({ messages, names, change, Send, say, go }) {
   const { t, lang } = usePrefs();
+  const reload = (id) => change(id, {});
   const [enabled, setEnabled] = useState(notifyOn);
   const [shaking, setShaking] = useState(false);
   const shakeTimer = useRef(0);
@@ -42,7 +43,8 @@ export default function Reminders({ messages, names, change, Send, say, go }) {
     {list.map((m) => <div className="bubble" key={m.id}>
       <p>{isDue(m) ? <b>{t('reminders.due')}</b> : new Date(m.remind_at).toLocaleString(lang === 'id' ? 'id-ID' : undefined)}</p>
       <div style={{ whiteSpace: 'pre-wrap' }}>{m.final_text}</div>
-      <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })} />
+      <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })}
+        direct={{ body: { messageId: m.id }, onDone: reload }} />
       <div className="row">
         <RemindInput message={m} change={change} />
         <button onClick={() => change(m.id, { status: 'sent' })}>{t('common.markSent')}</button>

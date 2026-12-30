@@ -10,6 +10,7 @@ import Settings from './Settings';
 import Profiles from './Profiles';
 import Training from './Training';
 import Direct from './Direct';
+import GatewayStatus from './GatewayStatus';
 import Batch from './Batch';
 import Overview from './Overview';
 import Guide from './Guide';
@@ -51,7 +52,7 @@ function Send({ phone, name, text, onOpen, direct }) {
   };
   return <div className="row">
     <span>{name} +{phone}</span>
-    {direct && <Direct {...direct} />}
+    <Direct schedule={!!direct?.schedule} {...direct} body={{ ...direct?.body, phone, text }} />
     {isLong(text)
       ? <button onClick={copy}>{t('send.copy')}</button>
       : <a className="btn" href={link} target="_blank" rel="noreferrer" onClick={onOpen}>{t('send.open')}</a>}
@@ -223,6 +224,7 @@ export default function Dashboard() {
             <Icon name="signOut" /><span className="label">{t('nav.signOut')}</span>
           </button>
         </nav>
+        <GatewayStatus />
       </aside>
     <main tabIndex={-1}>
       <PageHeader key={tab} page={tab} />
@@ -259,7 +261,7 @@ export default function Dashboard() {
             </div>
           </div>
           {phones.map((p) => <Send key={p} phone={p} name={names[p]} text={text} onOpen={() => save('opened', [p])}
-            direct={{ body: { messageId: made.current[p + text], phone: p, text, prompt_input: form.prompt, incoming_context: form.incoming, generated_text: original, use_for_training: train, style_profile_id: form.profile || null },
+            direct={{ schedule: true, body: { messageId: made.current[p + text], phone: p, text, prompt_input: form.prompt, incoming_context: form.incoming, generated_text: original, use_for_training: train, style_profile_id: form.profile || null },
               onDone: (id) => { made.current[p + text] = id; load(); } }} />)}
           <label><input type="checkbox" checked={train} onChange={(e) => setTrain(e.target.checked)} /> {t('common.useForTraining')} </label>
           <button disabled={!phones.length} onClick={() => save('draft')}>{t('common.save')}</button>
@@ -274,7 +276,7 @@ export default function Dashboard() {
             <textarea aria-label={t('drafts.message')} value={m.final_text} onChange={(e) => setRows(rows.map((r) => r.id === m.id ? { ...r, final_text: e.target.value } : r))} onBlur={() => change(m.id, { final_text: m.final_text })} />
           </div>
           <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })}
-            direct={{ body: { messageId: m.id, text: m.final_text }, status: m.status, at: m.scheduled_at, error: m.send_error, onDone: load }} />
+            direct={{ schedule: true, body: { messageId: m.id, text: m.final_text }, status: m.status, at: m.scheduled_at, error: m.send_error, onDone: load }} />
           <div className="row">
             <span className="draft-status">{t('drafts.statusLabel')} <b>{t(`status.${m.status}`)}</b></span>
             <button onClick={() => change(m.id, { status: 'ready' })}>{t('drafts.markReady')}</button>

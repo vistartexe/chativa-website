@@ -13,7 +13,7 @@ export default function Batch({ prefs, profiles, names, Send, reload, say }) {
   const [template, setTemplate] = useState('');
   const [train, setTrain] = useState(false);
   const [busy, setBusy] = useState(false);
-  const saved = useRef(new Set());
+  const saved = useRef(new Map());
   const all = parseCsv(csv);
   const seen = new Set();
   const rows = all.slice(0, 100).map((row, i) => {
@@ -42,10 +42,11 @@ export default function Batch({ prefs, profiles, names, Send, reload, say }) {
     }
     const fresh = list.filter((r) => !saved.current.has(r.phone + r.text));
     if (!fresh.length) { reload(); return say('batch.already'); }
-    fresh.forEach((r) => saved.current.add(r.phone + r.text));
-    const { error } = await db().from('messages').insert(fresh.map((r) => ({
+    fresh.forEach((r) => saved.current.set(r.phone + r.text, null));
+    const { data, error } = await db().from('messages').insert(fresh.map((r) => ({
       phone_e164: r.phone, prompt_input: prompt || 'Batch', generated_text: '', final_text: r.text,
-      status, use_for_training: train, style_profile_id: profile || null })));
+      status, use_for_training: train, style_profile_id: profile || null }))).select('id, phone_e164, final_text');
+    data?.forEach((m) => saved.current.set(m.phone_e164 + m.final_text, m.id));
     if (error) fresh.forEach((r) => saved.current.delete(r.phone + r.text));
     say(error ? error.message : ['batch.saved', { n: fresh.length }]);
     reload();
@@ -83,7 +84,9 @@ export default function Batch({ prefs, profiles, names, Send, reload, say }) {
       ? <p key={r.line}>{t('batch.row', { n: r.line, problem: r.problem })}</p>
       : <div className="bubble" key={r.line}>
         <div style={{ whiteSpace: 'pre-wrap' }}>{r.text}</div>
-        <Send phone={r.phone} name={names[r.phone]} text={r.text} onOpen={() => save([r], 'opened')} />
+        <Send phone={r.phone} name={names[r.phone]} text={r.text} onOpen={() => save([r], 'opened')}
+          direct={{ body: { messageId: saved.current.get(r.phone + r.text), prompt_input: prompt || 'Batch', use_for_training: train, style_profile_id: profile || null },
+            onDone: (id) => { saved.current.set(r.phone + r.text, id); reload(); } }} />
       </div>)}
     <p><button disabled={!ready.length} onClick={() => save(ready, 'draft')}>{t('batch.saveN', { n: ready.length })}</button></p>
   </>;

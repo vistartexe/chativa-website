@@ -192,3 +192,9 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
   .nav-item:not(:disabled):hover,.nav-item:not(:disabled):active,
   [data-rail="collapsed"] .nav-item:not(:disabled):hover,[data-rail="collapsed"] .nav-item:not(:disabled):active{transform:none}
 }
+
+.gateway{display:flex;align-items:center;gap:8px;background:none;color:var(--muted);font-size:13px;box-shadow:none}
+.gateway-dot{flex:none;width:8px;height:8px;border-radius:50%;background:#b7791f}
+.gateway.is-connected .gateway-dot{background:var(--go)}
+.gateway.is-checking .gateway-dot{background:var(--line)}
+[data-rail="collapsed"] .gateway .label{display:none}

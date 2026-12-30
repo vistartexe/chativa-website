@@ -15,8 +15,13 @@ async function run(req) {
     // Atomic claim: an overlapping run, a cancel or a reschedule makes this match nothing.
     const { data: row } = await sb.from('messages').update(claim).eq('id', id).eq('status', 'scheduled').lte('scheduled_at', now()).select().maybeSingle();
     if (!row) continue;
+    // Personal number: one at a time, 3 to 8 seconds apart.
+    if (out.processed) await new Promise((done) => setTimeout(done, 3000 + Math.random() * 5000));
     out.processed++;
-    out[(await deliver(sb, row)).ok ? 'sent' : 'failed']++;
+    const r = await deliver(sb, row);
+    out[r.ok ? 'sent' : 'failed']++;
+    // Gateway trouble: leave the rest scheduled for the next run.
+    if ([401, 403, 502, 503, 504].includes(r.status)) break;
   }
   return Response.json(out);
 }
