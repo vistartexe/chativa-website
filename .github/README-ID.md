@@ -30,7 +30,7 @@
 - **Pencarian Pesan Serupa Secara Semantik (`pgvector`):** Mengindeks hingga 20 pesan disetujui yang belum memiliki embedding setiap kali menyusun pesan menggunakan `models/gemini-embedding-2` (768 dimensi) dan menjalankan RPC `match_messages` di Supabase untuk mengambil 5 kecocokan terdekat (memprioritaskan riwayat penerima yang sama), dengan fallback otomatis ke pesan terbaru jika embedding gagal.
 - **Impor Ekspor Chat & Anonimisasi Privasi:** Impor file ekspor chat WhatsApp `.txt` dari Android/iOS atau teks biasa berpemisah baris kosong (hingga 300 pesan terbaru), menyembunyikan nama pengirim/kustom (`[name]`), email (`[email]`), dan nomor telepon (`[number]`), serta mengekspor data pelatihan yang disetujui (non-impor) sebagai `chativa-training.jsonl`.
 - **Kontak & Normalisasi Nomor E.164:** Simpan kontak beserta tag, catatan, dan riwayat pesan per kontak dengan `libphonenumber-js` untuk 7 kode negara bawaan (`ID +62`, `MY +60`, `SG +65`, `AU +61`, `IN +91`, `GB +44`, `US +1`).
-- **Pesan Massal (Batch CSV):** Unggah atau tempel CSV berpemisah koma atau titik koma (maksimal 100 baris per batch), isi template `{{placeholder}}`, validasi nomor tidak valid/duplikat, unduh template CSV contoh, lalu simpan draf, buka tautan/QR, atau kirim langsung per penerima.
+- **Variabel & CSV di Compose:** Aktifkan **Insert Variable** dan **Upload CSV** di Compose untuk mengisi `{{placeholder}}` dari berkas berpemisah koma atau titik koma (maksimal 100 baris), dengan pemeriksaan nomor tidak valid/duplikat dan templat sesuai negara. Compose hanya menyimpan draf; kirim, jadwal, dan QR ada di **Drafts**.
 - **Beragam Mode Pengiriman & Penjadwalan:** Kirim manual via tautan `wa.me` dan kode QR otomatis (beralih ke salin clipboard jika teks hasil URL-encode melebihi 1.800 karakter), kirim langsung melalui gateway Baileys (`POST /api/whatsapp/send`, 1–4.096 karakter dengan klaim baris atomik untuk mencegah kirim ganda), atau jadwalkan pesan (`POST /api/schedule` dengan pintasan `+10m`, `+20m`, `+30m`, `+1h` atau waktu kustom) yang diproses oleh `/api/cron/send-scheduled` (hingga 25 pesan per eksekusi, jeda 3–8 detik antarpesan, batas aman 45 detik dalam `maxDuration` 60 detik).
 - **Pengingat, Analitik & UI Dwibahasa:** Dilengkapi pengingat notifikasi browser (aktif saat tab aplikasi terbuka), dasbor Ringkasan (jumlah draf, terkirim, jatuh tempo, rasio buka, rata-rata waktu menyusun di bawah 1 jam, dan tren rasio suntingan Levenshtein 8 minggu), indikator status gateway realtime (`/api/whatsapp/status`), pilihan bahasa UI Inggris/Indonesia, tema terang/gelap, serta autentikasi Supabase khusus undangan via `proxy.js`.
 
@@ -66,7 +66,6 @@ chativa/
 │   ├── login/
 │   │   ├── layout.js                     # Layout halaman login
 │   │   └── page.js                       # Halaman masuk email/kata sandi Supabase (EN/ID + tema)
-│   ├── Batch.js                          # Template CSV massal, validasi, dan kirim per baris
 │   ├── Contacts.js                       # Direktori kontak, tag, catatan, dan riwayat pesan
 │   ├── Direct.js                         # Tombol kirim langsung & penjadwalan (+10m/+20m/+30m/+1h)
 │   ├── GatewayStatus.js                  # Indikator status gateway di header (/api/whatsapp/status)
@@ -86,7 +85,7 @@ chativa/
 │   └── page.js                           # Dasbor utama Chativa setelah login
 ├── lib/
 │   ├── api-user.js                       # Helper sesi cookie Supabase untuk API route
-│   ├── batch.js                          # Parser CSV (koma/titik koma) dan pengisi {{placeholder}}
+│   ├── batch.js                          # Parser CSV, unduhan templat, pemeriksaan penerima, dan pengisi {{placeholder}}
 │   ├── chat.js                           # Parser ekspor chat WhatsApp Android/iOS dan penyamar nama
 │   ├── gateway.js                        # Klien HTTP gateway Baileys (/send dan /health)
 │   ├── gemini.js                         # Wrapper REST API Gemini dan helper sesi
@@ -260,12 +259,12 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/cron/send-schedul
 ### Daftar Periksa Uji Coba Lokal (Gunakan Data Contoh)
 
 - [ ] Membuka `/` saat belum login langsung diarahkan ke `/login`.
-- [ ] **Compose** menghasilkan 3 opsi; **Save draft** dan **Open in WhatsApp** berfungsi.
+- [ ] **Compose** menghasilkan 3 opsi dan **Save draft** berfungsi; **Open in WhatsApp** berfungsi dari **Drafts**.
 - [ ] Mengubah teks draf langsung memperbarui tautan `wa.me` dan kode QR.
 - [ ] Kontak tersimpan menampilkan riwayat pesannya, dan bawaan **Settings** diterapkan di Compose.
 - [ ] Profil gaya menghasilkan aturan setelah memiliki 10 pesan yang disetujui.
 - [ ] Impor chat `.txt` menampilkan nama yang disamarkan (`[name]`) pada pratinjau.
-- [ ] **Batch** membuat satu pesan/tautan tervalidasi per penerima.
+- [ ] **Compose** dengan **Upload CSV** menyimpan satu draf tervalidasi per penerima.
 - [ ] Pengingat yang jatuh tempo tampil di **Reminders**, dan angka **Overview** sesuai dengan **Drafts**.
 - [ ] Setelah menyusun pesan memakai profil, `select count(embedding) from messages;` bernilai lebih dari `0`.
 - [ ] Akun penguji kedua tidak dapat melihat data akun penguji pertama (verifikasi RLS).

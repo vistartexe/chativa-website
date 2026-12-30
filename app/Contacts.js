@@ -36,7 +36,7 @@ export default function Contacts({ contacts, messages, country, reload, say, go 
   }
   return <>
     {field('display_name', t('contacts.name'))}
-    <PhoneInput country={dial} onCountry={setPicked} aria-label={t('contacts.phone')} placeholder={t('contacts.phone')}
+    <PhoneInput country={dial} onCountryChange={setPicked} aria-label={t('contacts.phone')} placeholder={t('contacts.phone')}
       value={form.phone_e164} onChange={(e) => setForm({ ...form, phone_e164: e.target.value })} />
     {field('tags', t('contacts.tags'))}
     <p className="hint">{t('contacts.tagsHint')}</p>

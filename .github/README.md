@@ -4,7 +4,7 @@ English | [Bahasa Indonesia](README-ID.md)
 
 # Chativa - AI-Powered WhatsApp Drafting, Training & Automation Dashboard
 
-**Chativa is a full-stack Next.js and Supabase web dashboard that drafts personalized WhatsApp messages with Google Gemini, learns your writing voice from style profiles and anonymized chat exports, manages contacts and batch CSV campaigns, and supports direct or scheduled delivery through a companion Baileys WhatsApp gateway.**
+**Chativa is a full-stack Next.js and Supabase web dashboard that drafts personalized WhatsApp messages with Google Gemini, learns your writing voice from style profiles and anonymized chat exports, manages contacts and CSV-based batch drafts, and supports direct or scheduled delivery through a companion Baileys WhatsApp gateway.**
 
 ---
 
@@ -30,7 +30,7 @@ English | [Bahasa Indonesia](README-ID.md)
 - **Semantic Similar-Message Search (`pgvector`):** Indexes up to 20 unembedded approved messages per generation using `models/gemini-embedding-2` (768 dimensions) and queries Supabase's `match_messages` RPC for the top 5 closest matches (boosting same-recipient history), automatically falling back to recent messages if embedding fails.
 - **Chat Export Import & Privacy Anonymization:** Import Android/iOS WhatsApp `.txt` chat exports or blank-line-separated plain text (up to the latest 300 messages), mask sender/custom names (`[name]`), emails (`[email]`), and phone numbers (`[number]`), and export approved non-imported data as `chativa-training.jsonl`.
 - **Contacts & E.164 Phone Normalization:** Store contacts with tags, notes, and per-contact message history using `libphonenumber-js` across 7 built-in country dial codes (`ID +62`, `MY +60`, `SG +65`, `AU +61`, `IN +91`, `GB +44`, `US +1`).
-- **Batch CSV Messaging:** Upload or paste comma- or semicolon-delimited CSV lists (up to 100 rows per batch), fill `{{placeholder}}` templates, validate invalid/duplicate numbers, download a starter CSV template, and generate drafts, links, QR codes, or direct sends per recipient.
+- **Compose with Variables & CSV:** Turn on **Insert Variable** and **Upload CSV** in Compose to fill `{{placeholder}}` values from a comma- or semicolon-delimited file (up to 100 rows), with invalid/duplicate checks and a country-aware template download. Compose only saves drafts; send, schedule, and QR actions are in **Drafts**.
 - **Multi-Mode Delivery & Scheduling:** Send manually via `wa.me` links and on-the-fly QR codes (switching to clipboard copy when URL-encoded text exceeds 1,800 characters), send directly through a Baileys gateway (`POST /api/whatsapp/send`, 1–4,096 characters with atomic row claiming to prevent duplicate sends), or schedule sends (`POST /api/schedule` with `+10m`, `+20m`, `+30m`, `+1h` presets or custom timestamps) processed by `/api/cron/send-scheduled` (up to 25 messages per run, spaced 3–8 seconds apart, with a 45-second guard inside a 60-second `maxDuration`).
 - **Reminders, Analytics & Bilingual UI:** Includes browser-notification reminders (active while the app tab is open), an Overview dashboard (pending, sent, due reminders, open rate, average compose time under 1 hour, and an 8-week Levenshtein edit-ratio trend), a live Gateway Status indicator (`/api/whatsapp/status`), English/Indonesian UI switching, light/dark themes, and invite-only Supabase authentication enforced by `proxy.js`.
 
@@ -66,7 +66,6 @@ chativa/
 │   ├── login/
 │   │   ├── layout.js                     # Login route layout
 │   │   └── page.js                       # Supabase email/password sign-in page (EN/ID + theme toggle)
-│   ├── Batch.js                          # CSV batch templating, validation, and per-row sending
 │   ├── Contacts.js                       # Contact directory, tags, notes, and message history
 │   ├── Direct.js                         # Direct send & schedule controls (+10m/+20m/+30m/+1h)
 │   ├── GatewayStatus.js                  # Header status pill polling /api/whatsapp/status
@@ -86,7 +85,7 @@ chativa/
 │   └── page.js                           # Main authenticated Chativa dashboard
 ├── lib/
 │   ├── api-user.js                       # Authenticated Supabase cookie session helper for API routes
-│   ├── batch.js                          # CSV parser (comma/semicolon) and {{placeholder}} interpolator
+│   ├── batch.js                          # CSV parsing, template download, recipient checks, and {{placeholder}} filling
 │   ├── chat.js                           # Android/iOS WhatsApp chat export parser and name anonymizer
 │   ├── gateway.js                        # Baileys HTTP gateway client (/send and /health)
 │   ├── gemini.js                         # Gemini REST API wrapper and session helper
@@ -260,12 +259,12 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/cron/send-schedul
 ### Live-Run Verification Checklist (Use Sample Data)
 
 - [ ] Visiting `/` while signed out redirects to `/login`.
-- [ ] **Compose** generates 3 options; **Save draft** and **Open in WhatsApp** work.
+- [ ] **Compose** generates 3 options and **Save draft** works; **Open in WhatsApp** works from **Drafts**.
 - [ ] Editing a draft updates the `wa.me` link and QR code.
 - [ ] A saved contact displays its message history, and **Settings** defaults apply to Compose.
 - [ ] A style profile generates rules after 10 approved messages.
 - [ ] Importing a WhatsApp `.txt` chat shows masked names (`[name]`) in the preview.
-- [ ] **Batch** creates one validated message/link per recipient.
+- [ ] **Compose** with **Upload CSV** saves one validated draft per recipient.
 - [ ] A due reminder displays in **Reminders**, and **Overview** counts match **Drafts**.
 - [ ] After generating with a profile, `select count(embedding) from messages;` returns above `0`.
 - [ ] A second Supabase tester account cannot see the first tester's data (RLS check).

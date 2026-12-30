@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { db } from '../lib/supabase';
-import { normalize, waLink, isLong, approved } from '../lib/wa';
+import { normalize, waLink, isLong, approved, getPhoneFormatExamples } from '../lib/wa';
 import { notifyOn } from '../lib/prefs';
 import PhoneInput from './PhoneInput';
 import Contacts from './Contacts';
@@ -11,7 +11,7 @@ import Profiles from './Profiles';
 import Training from './Training';
 import Direct from './Direct';
 import GatewayStatus from './GatewayStatus';
-import Batch from './Batch';
+import { parseCsv, parseVariableList, placeholders, buildCsvTemplate, recipients, fill, MAX_ROWS } from '../lib/batch';
 import Overview from './Overview';
 import Guide from './Guide';
 import PageHeader from './PageHeader';
@@ -28,7 +28,7 @@ const choices = {
 };
 const groups = {
   start: ['Guide', 'Overview'],
-  write: ['Compose', 'Batch', 'Drafts', 'Reminders'],
+  write: ['Compose', 'Drafts', 'Reminders'],
   teach: ['Contacts', 'Style Profiles', 'Training Data'],
   prefs: ['Settings'],
 };
@@ -70,10 +70,16 @@ export default function Dashboard() {
   const [tab, setTab] = useState('Compose');
   const [form, setForm] = useState({ numbers: '', profile: '', prompt: '', incoming: '', tone: 'Friendly', language: 'Indonesian', length: 'Short', emoji: 'A few' });
   const [options, setOptions] = useState([]);
-  const [selectedOption, setSelectedOption] = useState(0);
-  const [country, setCountry] = useState('');
-  const [original, setOriginal] = useState('');
-  const [text, setText] = useState('');
+  const [editedOptions, setEditedOptions] = useState([]);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const original = options[activeIdx] ?? '';
+  const text = editedOptions[activeIdx] ?? '';
+  const [useVariables, setUseVariables] = useState(false);
+  const [useCsv, setUseCsv] = useState(false);
+  const [variablesInput, setVariablesInput] = useState('');
+  const [csv, setCsv] = useState(null);
+  const csvInput = useRef(null);
+  const [saving, setSaving] = useState(false);
   const [rows, setRows] = useState([]);
   const [filter, setFilter] = useState('all');
   const [note, setNote] = useState('');
@@ -86,9 +92,11 @@ export default function Dashboard() {
   const [train, setTrain] = useState(true);
   const [contacts, setContacts] = useState([]);
   const [prefs, setPrefs] = useState({ country: 'ID', tone: 'Friendly', language: 'Indonesian', length: 'Short', emoji: 'A few' });
+  const [composeCountry, setComposeCountry] = useState(prefs.country);
+  useEffect(() => setComposeCountry(prefs.country), [prefs.country]);
   const started = useRef(0);
   const names = Object.fromEntries(contacts.map((c) => [c.phone_e164, c.display_name]));
-  const apply = ({ user_id, ...p }) => { setPrefs(p); setCountry(''); const { country, ...rest } = p; setForm((f) => ({ ...f, ...rest })); };
+  const apply = ({ user_id, ...p }) => { setPrefs(p); const { country, ...rest } = p; setForm((f) => ({ ...f, ...rest })); };
   const loadContacts = async () => {
     const { data, error } = await db().from('contacts').select('*').order('display_name');
     if (error) setNote(error.message); else setContacts(data);
@@ -152,9 +160,18 @@ export default function Dashboard() {
     }
   }, [rows, now]);
   const raw = form.numbers.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
-  const dial = country || prefs.country;
-  const phones = [...new Set(raw.map((n) => normalize(n, dial)).filter(Boolean))];
-  const bad = raw.filter((n) => !normalize(n, dial));
+  const phones = [...new Set(raw.map((n) => normalize(n, composeCountry)).filter(Boolean))];
+  const bad = raw.filter((n) => !normalize(n, composeCountry));
+  const variables = useVariables ? parseVariableList(variablesInput) : [];
+  const csvRows = (useCsv && csv?.rows) || [];
+  const csvActive = csvRows.length > 0;
+  const people = recipients(csvRows, text, composeCountry, names);
+  const validPeople = people.filter((r) => !r.problem);
+  const noColumn = csvActive ? [...new Set([...variables.map((v) => v.toLowerCase()), ...placeholders(text)])].filter((v) => !(v in csvRows[0])) : [];
+  const unfilled = csvActive ? [] : placeholders(text);
+  const targets = csvActive
+    ? validPeople.map((r) => ({ phone: r.phone, text: r.text, generated: fill(original, r.data).text }))
+    : phones.map((phone) => ({ phone, text, generated: original }));
   const field = (k, label) => ({ value: form[k], 'aria-label': label, onChange: (e) => { started.current ||= Date.now(); setForm({ ...form, [k]: e.target.value }); } });
 
   async function load() {
@@ -166,33 +183,60 @@ export default function Dashboard() {
   }
 
   async function generate() {
+    setOptions([]); setEditedOptions([]); setActiveIdx(0); made.current = {};
     setBusy(true); setNote('');
     try {
-      const r = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, numbers: undefined, phone: phones.length === 1 ? phones[0] : null }) });
+      const r = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, numbers: undefined, phone: !csvActive && phones.length === 1 ? phones[0] : null, variables: variables.length ? variables : undefined }) });
       const d = await r.json();
       if (!r.ok) return setNote(d.error);
-      setOptions(d.options); setSelectedOption(0); pick(d.options[0] || '');
+      setOptions(d.options); setEditedOptions(d.options);
     } catch { setNote('common.noServer'); }
     finally { setBusy(false); }
   }
-  const pick = (t) => { setOriginal(t); setText(t); };
+  const updateActiveText = (value) => setEditedOptions((prev) => prev.map((item, i) => (i === activeIdx ? value : item)));
+  const resetActiveOption = () => updateActiveText(original);
 
-  async function save(status, list = phones) {
-    // A message already saved from here is updated, not added again.
-    const old = list.map((p) => made.current[p + text]).filter(Boolean);
-    const fresh = list.filter((p) => !made.current[p + text]);
-    let error;
-    if (old.length && status === 'opened') ({ error } = await db().from('messages').update({ status }).in('id', old).in('status', ['draft', 'ready']));
-    if (fresh.length && !error) {
-      const res = await db().from('messages').insert(fresh.map((p) => ({
-        phone_e164: p, prompt_input: form.prompt, incoming_context: form.incoming,
-        generated_text: original, final_text: text, status, use_for_training: train, style_profile_id: form.profile || null,
-        compose_duration_ms: started.current ? Math.min(Date.now() - started.current, 2000000000) : null }))).select('id, phone_e164');
-      error = res.error;
-      res.data?.forEach((m) => { made.current[m.phone_e164 + text] = m.id; });
-      if (!error) started.current = 0;
-    }
-    setNote(error ? error.message : status === 'draft' ? 'note.draftSaved' : 'note.savedOpened');
+  function clearCsv() {
+    setCsv(null);
+    if (csvInput.current) csvInput.current.value = '';
+  }
+  const toggleVariables = () => {
+    if (useVariables) { setUseCsv(false); clearCsv(); }
+    setUseVariables(!useVariables);
+  };
+  const toggleCsv = () => {
+    if (useCsv) clearCsv();
+    setUseCsv(!useCsv);
+  };
+  async function loadCsv(file) {
+    if (!file) return;
+    started.current ||= Date.now();
+    const rows = parseCsv(await file.text());
+    setCsv({ name: file.name, rows });
+    const headers = Object.keys(rows[0] || {}).filter((k) => k !== 'phone');
+    setVariablesInput((v) => v.trim() ? v : headers.map((h) => `{{${h}}}`).join(', '));
+  }
+  function downloadTemplate() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buildCsvTemplate(variables, composeCountry)], { type: 'text/csv' }));
+    a.download = 'chativa-batch-template.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  }
+
+  async function save() {
+    // A message already saved from here is not added again.
+    const fresh = targets.filter((x) => !made.current[x.phone + x.text]);
+    if (!fresh.length) return setNote('note.already');
+    setSaving(true);
+    const { data, error } = await db().from('messages').insert(fresh.map((x) => ({
+      phone_e164: x.phone, prompt_input: form.prompt, incoming_context: form.incoming,
+      generated_text: x.generated, final_text: x.text, status: 'draft', use_for_training: train, style_profile_id: form.profile || null,
+      compose_duration_ms: started.current ? Math.min(Date.now() - started.current, 2000000000) : null }))).select('id, phone_e164, final_text');
+    data?.forEach((m) => { made.current[m.phone_e164 + m.final_text] = m.id; });
+    if (!error) started.current = 0;
+    setSaving(false);
+    setNote(error ? error.message : fresh.length === 1 ? 'note.draftSaved' : ['note.draftsSaved', { n: fresh.length }]);
     load();
   }
   async function change(id, patch) {
@@ -237,45 +281,70 @@ export default function Dashboard() {
         </nav>
         <GatewayStatus />
       </aside>
-    <main tabIndex={-1}>
+    <main tabIndex={-1} className={tab === 'Compose' ? 'is-compose' : undefined}>
       <PageHeader key={tab} page={tab} />
       <div role="status" aria-live="polite">{note && <div className="toast">{t(...[].concat(note))}</div>}</div>
       {tab === 'Compose' ? <>
-        <PhoneInput country={dial} onCountry={setCountry} placeholder={t('compose.numbers')} {...field('numbers', t('compose.numbers'))} />
-        <p className="hint">{t('compose.numbersHint')}</p>
-        {bad.length > 0 && <p>{t('compose.badNumbers', { list: bad.join(', ') })}</p>}
+        <div className="compose-switches">
+          <button type="button" className="compose-switch" aria-pressed={useVariables} onClick={toggleVariables}>{t('compose.insertVariable')}</button>
+          <button type="button" className="compose-switch" aria-pressed={useCsv} disabled={!useVariables} aria-disabled={!useVariables} onClick={toggleCsv}>{t('compose.uploadCsv')}</button>
+        </div>
+        {useVariables && useCsv && <>
+          <div className="row">
+            <input ref={csvInput} className="file-input" type="file" accept=".csv,text/csv" aria-label={t('compose.csvFile')} onChange={(e) => loadCsv(e.target.files[0])} />
+            <button type="button" onClick={downloadTemplate}>{t('compose.downloadTemplate')}</button>
+          </div>
+          {csv && <div role="status">
+            <div className="row">
+              <span>{csvActive ? t('compose.csvSummary', { file: csv.name, n: validPeople.length }) : t('compose.csvEmpty')}</span>
+              <button type="button" className="compose-quiet" onClick={clearCsv}>{t('compose.clearCsv')}</button>
+            </div>
+            {csvActive && !('phone' in csvRows[0]) && <p className="compose-warn">{t('compose.needPhone')}</p>}
+            {csvRows.length > MAX_ROWS && <p className="compose-warn">{t('compose.csvLimit', { n: csvRows.length })}</p>}
+            {noColumn.length > 0 && <p className="compose-warn">{t('compose.missingColumns', { list: noColumn.map((v) => `{{${v}}}`).join(', ') })}</p>}
+            {people.filter((r) => r.problem).map((r) => <p className="compose-warn" key={r.line}>{t('compose.row', { n: r.line, problem: t(`compose.${r.problem}`, { fields: r.missing.join(', ') }) })}</p>)}
+          </div>}
+          <div className="compose-or-divider"><span>{t('common.or')}</span></div>
+        </>}
+        <PhoneInput country={composeCountry} onCountryChange={setComposeCountry} disabled={csvActive} placeholder={t('compose.numbers')} {...field('numbers', t('compose.numbers'))} />
+        <p className="hint">{csvActive ? t('compose.csvWins') : t('compose.numbersHint', getPhoneFormatExamples(composeCountry))}</p>
+        {!csvActive && bad.length > 0 && <p>{t('compose.badNumbers', { list: bad.join(', ') })}</p>}
         <p><textarea rows="3" placeholder={t('common.goal')} {...field('prompt', t('common.goal'))} /></p>
+        {useVariables && <p><input aria-label={t('compose.variables')} title={t('compose.variables')} placeholder="{{name}}, {{company}}" value={variablesInput} onChange={(e) => setVariablesInput(e.target.value)} /></p>}
         <p><textarea rows="2" placeholder={t('compose.incoming')} {...field('incoming', t('compose.incoming'))} /></p>
         <p className="hint">{t('compose.incomingHint')}</p>
-        <div className="row">
-          {Object.entries(choices).map(([k, v]) => <label className="field-label" key={k}>{t(`choice.${k}`)}
-            <select {...field(k, t(`choice.${k}`))}>{v.map((o) => <option key={o} value={o}>{t(`opt.${o}`)}</option>)}</select>
+        <div className="compose-controls-row">
+          {['language', 'tone', 'length', 'emoji'].map((k) => <label className="compose-control" key={k}>{t(`choice.${k}`)}
+            <select {...field(k, t(`choice.${k}`))}>{choices[k].map((o) => <option key={o} value={o}>{t(`opt.${o}`)}</option>)}</select>
           </label>)}
+          <label className="compose-control">{t('common.styleProfile')}
+            <select value={form.profile} onChange={(e) => setForm({ ...form, profile: e.target.value, tone: profiles.find((p) => p.id === e.target.value)?.default_tone || prefs.tone })}>
+              <option value="">{t('common.noProfile')}</option>
+              {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
         </div>
-        <p><label className="field-label">{t('common.styleProfile')}
-          <select value={form.profile} onChange={(e) => setForm({ ...form, profile: e.target.value, tone: profiles.find((p) => p.id === e.target.value)?.default_tone || prefs.tone })}>
-            <option value="">{t('common.noProfile')}</option>
-            {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </label></p>
-        <button onClick={generate} disabled={busy}>{t(busy ? 'common.writing' : 'compose.write')}</button>
+        <button type="button" className="compose-generate-btn" onClick={generate} disabled={busy}>{t(busy ? 'common.writing' : 'compose.write')}</button>
         {options.length > 0 && <>
-          <div className="segmented options-slider" style={{ '--count': options.length, '--active': selectedOption }}>
-            {options.map((o, i) => <button key={i} type="button" aria-pressed={selectedOption === i} onClick={() => { setSelectedOption(i); pick(o); }}>{t('compose.option', { n: i + 1 })}</button>)}
+          <div className="segmented options-slider" style={{ '--count': options.length, '--active': activeIdx }}>
+            {options.map((o, i) => <button key={i} type="button" aria-pressed={activeIdx === i} onClick={() => setActiveIdx(i)}>{t('compose.option', { n: i + 1 })}</button>)}
           </div>
-          <div className="bubble-rows">
-            <span className="bubble-label">{t('common.edit')}</span>
-            <span className="bubble-label">{t('compose.preview')}</span>
-            <div className="bubble">
-              <textarea aria-label={t('compose.message')} value={text} onChange={(e) => setText(e.target.value)} />
-              <div className="preview">{format(text)}</div>
+          <div className="compose-compare-grid">
+            <span className="compose-compare-label">{t('common.edit')}</span>
+            <div className="compose-edit-wrap">
+              <div className="compose-edit-head">
+                <button type="button" className="compose-quiet" disabled={text === original} onClick={resetActiveOption}>{t('compose.reset')}</button>
+              </div>
+              <textarea aria-label={t('compose.message')} value={text} onChange={(e) => updateActiveText(e.target.value)} />
             </div>
+            <span className="compose-compare-label">{t('compose.preview')}</span>
+            <div className="bubble"><div className="preview">{format(text)}</div></div>
           </div>
-          {phones.map((p) => <Send key={p} phone={p} name={names[p]} text={text} onOpen={() => save('opened', [p])}
-            direct={{ schedule: true, body: { messageId: made.current[p + text], phone: p, text, prompt_input: form.prompt, incoming_context: form.incoming, generated_text: original, use_for_training: train, style_profile_id: form.profile || null },
-              onDone: (id) => { made.current[p + text] = id; load(); } }} />)}
-          <label><input type="checkbox" checked={train} onChange={(e) => setTrain(e.target.checked)} /> {t('common.useForTraining')} </label>
-          <button disabled={!phones.length} onClick={() => save('draft')}>{t('common.save')}</button>
+          {unfilled.length > 0 && <p className="compose-warn">{t('compose.unfilled', { list: unfilled.map((v) => `{{${v}}}`).join(', ') })}</p>}
+          <div className="compose-save-row">
+            <button type="button" disabled={saving || !targets.length || !text.trim()} onClick={save}>{t('common.save')}</button>
+            <label><input type="checkbox" checked={train} onChange={(e) => setTrain(e.target.checked)} /> {t('common.useForTraining')}</label>
+          </div>
         </>}
       </> : tab === 'Drafts' ? <>
         <select aria-label={t('drafts.filter')} value={filter} onChange={(e) => setFilter(e.target.value)}>
@@ -308,7 +377,6 @@ export default function Dashboard() {
       : tab === 'Settings' ? <Settings key={JSON.stringify(prefs)} values={prefs} choices={choices} onSaved={apply} say={setNote} />
       : tab === 'Style Profiles' ? <Profiles profiles={profiles} messages={rows} tones={choices.tone} go={setTab} reload={loadProfiles} distill={distill} say={setNote} />
       : tab === 'Training Data' ? <Training go={setTab} messages={rows} profiles={profiles} change={change} reload={load} say={setNote} />
-      : tab === 'Batch' ? <Batch prefs={prefs} profiles={profiles} names={names} Send={Send} reload={load} say={setNote} />
       : tab === 'Reminders' ? <Reminders go={setTab} messages={rows} names={names} change={change} Send={Send} say={setNote} />
       : tab === 'Guide' ? <Guide go={setTab} />
       : <Overview messages={rows} go={setTab} />}

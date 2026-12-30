@@ -30,7 +30,6 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .bubble{position:relative;background:var(--bubble);border-radius:14px 0 14px 14px;padding:14px;margin:18px 10px 18px auto;max-width:520px}
 .bubble::before{content:"";position:absolute;top:0;right:-10px;width:0;height:0;border-top:12px solid var(--bubble);border-right:12px solid transparent}
 .bubble textarea{background:transparent;border:0;padding:0;field-sizing:content;min-height:80px}
-.preview{white-space:pre-wrap;border-top:1px solid color-mix(in srgb,var(--ink) 20%,transparent);padding-top:8px}
 .stat{display:flex;gap:12px;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}.stat dd{margin:0;font-weight:800}
 .stat dt{display:inline-flex;align-items:center;gap:10px}
 .stat dt .icon{width:18px;height:18px;color:var(--go);flex-shrink:0}
@@ -72,12 +71,33 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .options-slider button[aria-pressed="true"]{background:transparent;color:var(--on-go)}
 .options-slider button:not(:disabled):hover{transform:none;box-shadow:none;filter:none}
 
-/* Compose: Edit and Preview labels line up with the two halves of the bubble */
-.bubble-rows{display:grid;grid-template-columns:auto minmax(0,520px);justify-content:end;column-gap:10px;margin:18px 10px 18px 0}
-.bubble-rows>.bubble{grid-column:2;grid-row:1/span 2;display:grid;grid-template-rows:subgrid;margin:0;max-width:none}
-.bubble-label{grid-column:1;align-self:start;font-size:14px;font-weight:600;color:var(--muted)}
-.bubble-label:nth-child(1){grid-row:1;margin-top:14px}
-.bubble-label:nth-child(2){grid-row:2;margin-top:9px}
+/* Compose: switches, controls, Edit/Preview grid and save row */
+.shell main.is-compose{max-width:920px}
+.compose-switches{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.compose-switch{padding:6px 16px;border:1px solid var(--go);border-radius:999px;background:none;color:var(--go);font-weight:600}
+.compose-switch[aria-pressed="true"]{background:var(--go);color:var(--on-go)}
+.compose-switch:disabled{opacity:1;color:#767f7c;border-color:#a9b1ae;background:color-mix(in srgb,#808a86 16%,transparent)}
+.row .file-input{width:auto;min-width:0}
+.compose-or-divider{display:flex;align-items:center;gap:12px;margin:16px 0;font-size:14px;color:var(--muted)}
+.compose-or-divider::before,.compose-or-divider::after{content:"";flex:1;border-top:1px solid var(--line)}
+.phone-input input:disabled{opacity:.5;cursor:not-allowed}
+.compose-warn{margin:4px 0;font-size:14px;color:#9a5b00}
+[data-theme="dark"] .compose-warn{color:#f0b65a}
+.compose-controls-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:10px 0 14px;font-size:14px}
+.compose-control{display:inline-flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;white-space:nowrap}
+.compose-control select{min-width:0;max-width:190px;padding:7px 26px 7px 8px;background-position:right 8px center;text-overflow:ellipsis}
+.compose-generate-btn{display:block;width:100%}
+.compose-compare-grid{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px;padding-left:12px;align-items:start;margin:18px 0}
+.compose-compare-label{text-align:left;padding-top:10px;font-weight:500}
+.compose-compare-grid .bubble{margin:0 10px 0 0;max-width:none;min-height:48px;overflow-wrap:anywhere}
+.compose-edit-wrap{border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.compose-edit-wrap:focus-within{outline:2px solid var(--go);outline-offset:1px}
+.compose-edit-head{display:flex;justify-content:flex-end;padding:4px 4px 0}
+.compose-edit-wrap textarea{display:block;border:0;outline:0;background:transparent;padding:4px 10px 10px;field-sizing:content;min-height:80px}
+.compose-quiet{padding:3px 10px;font-size:13px;background:none;color:var(--ink);border:1px solid var(--line)}
+.compose-save-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.preview{white-space:pre-wrap}
+@media(max-width:640px){.compose-compare-grid{grid-template-columns:1fr;padding-left:0}.compose-compare-label{padding-top:0}}
 
 /* Drafts: bubble and controls share the page's left edge */
 .draft-card{margin:18px 0 32px}
@@ -85,11 +105,6 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 
 .send-qr{flex-basis:100%;margin-top:12px}
 .qr-wrap{display:inline-block;padding:8px;line-height:0;background:#fff;border:1px solid var(--line);border-radius:10px}
-
-/* Batch */
-.row .file-input{width:auto;min-width:0}
-.divider-or{display:flex;align-items:center;gap:12px;margin:16px 0;font-size:14px;color:var(--muted)}
-.divider-or::before,.divider-or::after{content:"";flex:1;border-top:1px solid var(--line)}
 
 /* Reminder notifications button: solid black (light) or white (dark) while on */
 .notif-btn{display:inline-flex;align-items:center;gap:8px;border:2px solid transparent}
