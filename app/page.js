@@ -9,6 +9,7 @@ import Contacts from './Contacts';
 import Settings from './Settings';
 import Profiles from './Profiles';
 import Training from './Training';
+import Direct from './Direct';
 import Batch from './Batch';
 import Overview from './Overview';
 import Guide from './Guide';
@@ -36,7 +37,7 @@ const format = (t) => t.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) =>
   return <Tag key={i}>{s.slice(1, -1)}</Tag>;
 });
 
-function Send({ phone, name, text, onOpen }) {
+function Send({ phone, name, text, onOpen, direct }) {
   const { t } = usePrefs();
   const [qr, setQr] = useState('');
   const [note, setNote] = useState('');
@@ -50,6 +51,7 @@ function Send({ phone, name, text, onOpen }) {
   };
   return <div className="row">
     <span>{name} +{phone}</span>
+    {direct && <Direct {...direct} />}
     {isLong(text)
       ? <button onClick={copy}>{t('send.copy')}</button>
       : <a className="btn" href={link} target="_blank" rel="noreferrer" onClick={onOpen}>{t('send.open')}</a>}
@@ -144,7 +146,7 @@ export default function Dashboard() {
   const field = (k, label) => ({ value: form[k], 'aria-label': label, onChange: (e) => { started.current ||= Date.now(); setForm({ ...form, [k]: e.target.value }); } });
 
   async function load() {
-    const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, remind_at, created_at, opened_at, sent_at, compose_duration_ms').order('created_at', { ascending: false });
+    const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, remind_at, created_at, opened_at, sent_at, compose_duration_ms, scheduled_at, wa_message_id, send_error').order('created_at', { ascending: false });
     if (error) setNote(error.message); else {
       setRows(data);
       if (!landed.current) { landed.current = true; if (!data.length) setTab('Guide'); }
@@ -256,20 +258,23 @@ export default function Dashboard() {
               <div className="preview">{format(text)}</div>
             </div>
           </div>
-          {phones.map((p) => <Send key={p} phone={p} name={names[p]} text={text} onOpen={() => save('opened', [p])} />)}
+          {phones.map((p) => <Send key={p} phone={p} name={names[p]} text={text} onOpen={() => save('opened', [p])}
+            direct={{ body: { messageId: made.current[p + text], phone: p, text, prompt_input: form.prompt, incoming_context: form.incoming, generated_text: original, use_for_training: train, style_profile_id: form.profile || null },
+              onDone: (id) => { made.current[p + text] = id; load(); } }} />)}
           <label><input type="checkbox" checked={train} onChange={(e) => setTrain(e.target.checked)} /> {t('common.useForTraining')} </label>
           <button disabled={!phones.length} onClick={() => save('draft')}>{t('common.save')}</button>
         </>}
       </> : tab === 'Drafts' ? <>
         <select aria-label={t('drafts.filter')} value={filter} onChange={(e) => setFilter(e.target.value)}>
-          {['all', 'draft', 'ready', 'opened', 'sent', 'archived'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
+          {['all', 'draft', 'ready', 'scheduled', 'opened', 'sent', 'failed', 'archived'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
         </select>
         {!rows.some((m) => !m.imported) && <p>{t('drafts.empty')} <button className="inline-action" onClick={() => setTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
         {rows.filter((m) => !m.imported && (filter === 'all' || m.status === filter)).map((m) => <div className="draft-card" key={m.id}>
           <div className="bubble">
             <textarea aria-label={t('drafts.message')} value={m.final_text} onChange={(e) => setRows(rows.map((r) => r.id === m.id ? { ...r, final_text: e.target.value } : r))} onBlur={() => change(m.id, { final_text: m.final_text })} />
           </div>
-          <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })} />
+          <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })}
+            direct={{ body: { messageId: m.id, text: m.final_text }, status: m.status, at: m.scheduled_at, error: m.send_error, onDone: load }} />
           <div className="row">
             <span className="draft-status">{t('drafts.statusLabel')} <b>{t(`status.${m.status}`)}</b></span>
             <button onClick={() => change(m.id, { status: 'ready' })}>{t('drafts.markReady')}</button>
