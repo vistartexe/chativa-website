@@ -130,6 +130,17 @@ export default function Dashboard() {
     const timer = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden && document.activeElement?.tagName !== 'TEXTAREA') load();
+    };
+    const timer = setInterval(refresh, 30000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
   const due = rows.filter((m) => isDue(m, now));
   useEffect(() => {
     if (!notifyOn()) return;
