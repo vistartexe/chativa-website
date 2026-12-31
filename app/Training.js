@@ -70,6 +70,7 @@ export default function Training({ draft, setDraft, messages, profiles, reload, 
       <input id="training-file" ref={attach} className="file-input" type="file" accept=".txt,text/plain" onChange={loadFile} />
       <button type="button" onClick={downloadTemplate}>{t('training.downloadTemplate')}</button>
     </div>
+    <div className="compose-or-divider"><span>{t('common.or')}</span></div>
     <div className="field-head">
       <label htmlFor="training-raw">{t('training.text')}</label>
       <ResetButton disabled={!raw} onReset={() => set({ raw: '', me: '' })} />
