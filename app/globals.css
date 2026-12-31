@@ -195,13 +195,17 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
   .shell{display:block}
   aside,[data-rail="collapsed"] aside{position:sticky;top:0;z-index:30;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line);transition:none}
   aside nav{flex-direction:row;flex-wrap:wrap}
+  aside nav{max-height:80dvh;overflow:hidden auto;transition:max-height .25s cubic-bezier(.4,0,.2,1),margin-bottom .25s cubic-bezier(.4,0,.2,1),opacity .2s ease,transform .25s ease,visibility 0s}
   .nav-group-label{width:100%}
   .rail-toggle>.icon{transform:rotate(90deg)}
   [data-rail="collapsed"] .rail-toggle>.icon{transform:rotate(-90deg)}
   [data-rail="collapsed"] .brand{flex:1;width:auto;opacity:1;transform:none;visibility:visible;padding-left:8px}
-  [data-rail="collapsed"] .email,[data-rail="collapsed"] .nav-group-label,[data-rail="collapsed"] .brand-logo{display:none}
+  [data-rail="collapsed"] .email,[data-rail="collapsed"] .nav-group-label{display:none}
   [data-rail="collapsed"] .label{display:none}
   [data-rail="collapsed"] .nav-item{width:44px}
+  [data-rail="collapsed"] aside nav{max-height:0;margin:0;opacity:0;transform:translateY(-8px);visibility:hidden;transition:none}
+  [data-rail="collapsed"] .rail-toggle>.icon{opacity:1}
+  [data-rail="collapsed"] .rail-toggle-avatar{display:none}
 }
 
 /* Login */
@@ -296,13 +300,12 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 aside nav{margin-top:0}
 aside nav>.nav-group-label:first-child{margin-top:6px}
 @media(max-width:700px){
-  [data-rail="collapsed"] aside{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px}
+  [data-rail="collapsed"] aside{display:flex;flex-wrap:nowrap;align-items:center;column-gap:8px}
   [data-rail="collapsed"] .side-head{display:contents}
   [data-rail="collapsed"] .brand{flex:none}
-  [data-rail="collapsed"] .gateway{order:1;width:auto;margin:0;gap:6px;padding:8px 4px}
+  [data-rail="collapsed"] .gateway{order:1;width:auto;margin:0;gap:6px;padding:8px 12px}
   [data-rail="collapsed"] .gateway .label{display:block;opacity:1;transform:none}
-  [data-rail="collapsed"] .rail-toggle{order:2;margin-left:auto}
-  [data-rail="collapsed"] aside nav{display:none}
+  [data-rail="collapsed"] .rail-toggle{order:2;flex:none;margin-left:auto}
 }
 
 /* Contacts, Style Profiles, Training Data: titled fields */
