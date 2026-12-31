@@ -110,11 +110,12 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .compose-compare-grid{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px;padding-left:12px;align-items:start;margin:18px 0}
 .compose-compare-label{display:flex;align-items:center;gap:4px;padding-top:8px;font-weight:500}
 .compose-compare-grid .bubble{margin:0 10px 0 0;max-width:none;min-height:48px;overflow-wrap:anywhere}
-.compose-edit-wrap{border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.compose-edit-wrap{min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--card)}
 .compose-edit-wrap:focus-within{outline:2px solid var(--go);outline-offset:1px}
-.compose-edit-wrap textarea{display:block;border:0;outline:0;background:transparent;padding:10px;field-sizing:content;min-height:80px}
+.compose-edit-wrap textarea{display:block;width:100%;min-width:0;max-width:100%;border:0;outline:0;background:transparent;padding:10px;field-sizing:content;min-height:80px}
 .compose-save-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .preview{white-space:pre-wrap}
+.compose-compare-grid .preview{overflow-wrap:anywhere}
 @media(max-width:640px){.compose-compare-grid{grid-template-columns:1fr;padding-left:0}.compose-compare-label{padding-top:0}}
 
 /* Drafts: filters, clickable bubbles and the pop-up */
@@ -270,7 +271,6 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 /* Main column plus the right-hand panel, which takes all the width that is left. */
 .page-content{flex:1 1 auto;min-width:0;display:flex;align-items:flex-start;min-height:100dvh}
 .page-content main{flex:1 1 640px;min-width:0;max-width:760px;margin:0;outline:0}
-.page-content main.is-compose{max-width:920px}
 .right-panel{position:sticky;top:0;flex:1 1 300px;min-width:280px;height:100dvh;padding:16px;background:var(--card);border-left:1px solid var(--line);font-size:13px}
 .logs-panel{overflow-y:auto;overscroll-behavior:contain}
 .saved-panel{display:flex;flex-direction:column;overflow:hidden}
