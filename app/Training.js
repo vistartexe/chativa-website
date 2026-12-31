@@ -24,7 +24,7 @@ export default function Training({ messages, profiles, change, reload, say, go }
     // Old dates keep imports behind your real messages.
     const base = Date.UTC(2000, 0, 1);
     const { error } = await db().from('messages').insert(clean.map((text, i) => ({
-      phone_e164: '', prompt_input: 'Imported', generated_text: text, final_text: text, status: 'archived',
+      phone_e164: '', prompt_input: 'Imported', generated_text: text, final_text: text, status: 'sent',
       imported: true, style_profile_id: profile, created_at: new Date(base + i * 1000).toISOString() })));
     setBusy(false);
     if (error) return say(error.message);

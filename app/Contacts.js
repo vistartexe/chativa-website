@@ -1,4 +1,5 @@
 'use client';
+import { formatContact } from '../lib/wa';
 import { useState } from 'react';
 import { db } from '../lib/supabase';
 import { countries, normalize } from '../lib/wa';
@@ -47,7 +48,7 @@ export default function Contacts({ contacts, messages, country, reload, say, go 
     </div>
     {!contacts.length && <p>{t('contacts.empty')} <button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
     {contacts.map((c) => <section key={c.id}>
-      <h3>{c.display_name || t('contacts.noName')}, +{c.phone_e164}</h3>
+      <h3>{formatContact(c.display_name, c.phone_e164)}</h3>
       {c.tags.length > 0 && <div className="contact-tags">{c.tags.map((tag, i) => <span className="contact-tag-pill" key={i}>{tag}</span>)}</div>}
       {c.notes && <p className="contact-notes">{c.notes}</p>}
       <div className="row">

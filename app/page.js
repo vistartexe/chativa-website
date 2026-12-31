@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { db } from '../lib/supabase';
-import { normalize, waLink, isLong, approved, getPhoneFormatExamples } from '../lib/wa';
+import { normalize, waLink, isLong, approved, formatContact, getPhoneFormatExamples } from '../lib/wa';
 import PhoneInput from './PhoneInput';
 import Contacts from './Contacts';
 import Settings from './Settings';
@@ -52,7 +52,7 @@ function Toggle({ label, on, disabled, onToggle }) {
   </label>;
 }
 
-function Send({ phone, text, onOpen, direct }) {
+function Send({ phone, text, onOpen, direct, extra }) {
   const { t } = usePrefs();
   const [qr, setQr] = useState('');
   const [note, setNote] = useState('');
@@ -70,6 +70,7 @@ function Send({ phone, text, onOpen, direct }) {
       ? <button onClick={copy}>{t('send.copy')}</button>
       : <a className="btn" href={link} target="_blank" rel="noreferrer" onClick={onOpen}>{t('send.open')}</a>}
     {!isLong(text) && <button onClick={async () => setQr(await QRCode.toDataURL(link))}>{t('send.qr')}</button>}
+    {extra}
     <span role="status">{note && t(note)}</span>
     {qr && <div className="send-qr"><div className="qr-wrap"><img src={qr} alt={t('send.qrAlt')} /></div></div>}
   </div>;
@@ -93,8 +94,8 @@ function DraftModal({ message: m, name, profiles, change, edit, reload, onClose 
   return <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
     <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="draft-title">
       <div className="modal-head">
-        <h3 id="draft-title">{name ? `${name}, ` : ''}+{m.phone_e164}</h3>
-        <b className="status-badge">{t(`status.${m.status}`)}</b>
+        <h3 id="draft-title">{formatContact(name, m.phone_e164)}</h3>
+        <b className={`status-badge is-${m.status}`}>{t(`status.${m.status}`)}</b>
         <button type="button" className="modal-close" autoFocus aria-label={t('common.close')} title={t('common.close')} onClick={close}>×</button>
       </div>
       <span className="field-head">{t('common.edit')}</span>
@@ -103,13 +104,9 @@ function DraftModal({ message: m, name, profiles, change, edit, reload, onClose 
       </div>
       <span className="field-head">{t('compose.preview')}</span>
       <div className="bubble"><div className="preview">{format(m.final_text)}</div></div>
-      <Send phone={m.phone_e164} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })}
+      <Send phone={m.phone_e164} text={m.final_text}
+        extra={<><span className="action-sep" /><button onClick={() => change(m.id, { status: 'sent' })}>{t('common.markSent')}</button></>}
         direct={{ schedule: true, body: { messageId: m.id, text: m.final_text }, status: m.status, at: m.scheduled_at, error: m.send_error, onDone: reload }} />
-      <div className="row">
-        <button onClick={() => change(m.id, { status: 'ready' })}>{t('drafts.markReady')}</button>
-        <button onClick={() => change(m.id, { status: 'sent' })}>{t('common.markSent')}</button>
-        <button onClick={() => change(m.id, { status: 'archived' })}>{t('drafts.archive')}</button>
-      </div>
       <div className="row">
         <label className="field-label">{t('common.styleProfile')}
           <select aria-label={t('drafts.profileFor')} value={m.style_profile_id || ''} onChange={(e) => change(m.id, { style_profile_id: e.target.value || null })}>
@@ -127,7 +124,7 @@ function DraftModal({ message: m, name, profiles, change, edit, reload, onClose 
 }
 
 export default function Dashboard() {
-  const { t, rail, setRail } = usePrefs();
+  const { t, lang, rail, setRail } = usePrefs();
   const collapsed = rail === 'collapsed';
   const [email, setEmail] = useState('');
   useEffect(() => { db().auth.getUser().then(({ data }) => setEmail(data.user?.email || '')); }, []);
@@ -148,6 +145,7 @@ export default function Dashboard() {
   const [filter, setFilter] = useState('all');
   const [phoneFilter, setPhoneFilter] = useState('all');
   const [profileFilter, setProfileFilter] = useState('all');
+  const [sort, setSort] = useState('desc');
   const [activeDraftId, setActiveDraftId] = useState(null);
   const opener = useRef(null);
   useEffect(() => { if (!activeDraftId) opener.current?.focus(); }, [activeDraftId]);
@@ -310,8 +308,24 @@ export default function Dashboard() {
     && (byProfile === 'all' || m.style_profile_id === byProfile));
   const activeDraft = tab === 'Drafts' ? own.find((m) => m.id === activeDraftId) : undefined;
 
+  const list = (v) => v.map((x) => `{{${x}}}`).join(', ');
+  const warnings = [
+    !tableActive && bad.length > 0 && t('compose.badNumbers', { list: bad.join(', ') }),
+    useVariables && (variablesInput.trim() || fileName) && !tableActive && t('compose.csvEmpty'),
+    tableActive && !('phone' in table[0]) && t('compose.needPhone'),
+    table.length > MAX_ROWS && t('compose.csvLimit', { n: table.length }),
+    noColumn.length > 0 && t('compose.missingColumns', { list: list(noColumn) }),
+    ...(tableActive ? people.filter((r) => r.problem).map((r) => t('compose.row', { n: r.line, problem: t(`compose.${r.problem}`, { fields: r.missing.join(', ') }) })) : []),
+    options.length > 0 && unfilled.length > 0 && t('compose.unfilled', { list: list(unfilled) }),
+  ].filter(Boolean);
+  const warnBox = warnings.length > 0 && <div className="compose-warnings">{warnings.map((w, i) => <p key={i}>{w}</p>)}</div>;
+  const noteKey = [].concat(note)[0] || '';
+  const toastKind = / |noServer|bad|invalid|fail|need/i.test(noteKey) ? 'is-error' : 'is-success';
+  const day = (m) => new Date(m.created_at).toLocaleDateString(lang === 'id' ? 'id-ID' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const ordered = sort === 'desc' ? shown : [...shown].reverse();
+
   return <>
-    <div role="status" aria-live="polite">{note && <div className="toast">{t(...[].concat(note))}</div>}</div>
+    <div role="status" aria-live="polite">{note && <div key={String(note)} className={`toast ${toastKind}`}>{t(...[].concat(note))}<div className="toast-progress" /></div>}</div>
     <div className="shell" inert={!!activeDraft}>
       <aside id="sidebar">
         <div className="side-head">
@@ -355,13 +369,14 @@ export default function Dashboard() {
         </div>
         <PhoneInput country={composeCountry} onCountryChange={setComposeCountry} disabled={tableActive} placeholder={t('compose.numbers')} {...field('numbers', t('compose.numbers'))} />
         <p className="hint">{tableActive ? t('compose.csvWins') : t('compose.numbersHint', getPhoneFormatExamples(composeCountry))}</p>
-        {!tableActive && bad.length > 0 && <p>{t('compose.badNumbers', { list: bad.join(', ') })}</p>}
         {useVariables && useCsv && <>
           <div className="compose-or-divider"><span>{t('common.or')}</span></div>
+          <p className="compose-section-title">{t('compose.uploadCsvTitle')}</p>
           <div className="compose-csv-row">
             <input ref={csvInput} className="file-input" type="file" accept=".csv,text/csv" aria-label={t('compose.csvFile')} onChange={(e) => loadCsv(e.target.files[0])} />
             <button type="button" onClick={downloadTemplate}>{t('compose.downloadTemplate')}</button>
           </div>
+          <p className="hint">{t('compose.uploadCsvNote')}</p>
         </>}
         <div className="field-head">
           <label htmlFor="compose-prompt">{t('common.goal')}</label>
@@ -378,10 +393,6 @@ export default function Dashboard() {
           <p className="hint">{t('compose.variablesHint')}{useCsv && ` ${t('compose.variablesCsvHint')}`}</p>
           {(variablesInput.trim() || fileName) && <div role="status">
             <p className="hint">{tableActive ? t('compose.csvSummary', { n: validPeople.length }) : t('compose.csvEmpty')}</p>
-            {tableActive && !('phone' in table[0]) && <p className="compose-warn">{t('compose.needPhone')}</p>}
-            {table.length > MAX_ROWS && <p className="compose-warn">{t('compose.csvLimit', { n: table.length })}</p>}
-            {noColumn.length > 0 && <p className="compose-warn">{t('compose.missingColumns', { list: noColumn.map((v) => `{{${v}}}`).join(', ') })}</p>}
-            {people.filter((r) => r.problem).map((r) => <p className="compose-warn" key={r.line}>{t('compose.row', { n: r.line, problem: t(`compose.${r.problem}`, { fields: r.missing.join(', ') }) })}</p>)}
           </div>}
         </>}
         <div className="field-head">
@@ -406,6 +417,7 @@ export default function Dashboard() {
           </label>
         </div>
         <button type="button" className="compose-generate-btn" onClick={generate} disabled={busy}>{t(busy ? 'common.writing' : 'compose.write')}</button>
+        {!options.length && warnBox}
         {options.length > 0 && <>
           <div className="segmented options-slider" style={{ '--count': options.length, '--active': activeIdx }}>
             {options.map((o, i) => <button key={i} type="button" aria-pressed={activeIdx === i} onClick={() => setActiveIdx(i)}>{t('compose.option', { n: i + 1 })}</button>)}
@@ -421,7 +433,7 @@ export default function Dashboard() {
             <span className="compose-compare-label">{t('compose.preview')}</span>
             <div className="bubble"><div className="preview">{format(text)}</div></div>
           </div>
-          {unfilled.length > 0 && <p className="compose-warn">{t('compose.unfilled', { list: unfilled.map((v) => `{{${v}}}`).join(', ') })}</p>}
+          {warnBox}
           <div className="compose-save-row">
             <button type="button" disabled={saving || !targets.length || !text.trim()} onClick={save}>{t('common.save')}</button>
             <label><input type="checkbox" checked={train} onChange={(e) => setTrain(e.target.checked)} /> {t('common.useForTraining')}</label>
@@ -431,13 +443,13 @@ export default function Dashboard() {
         <div className="drafts-filters">
           <label>{t('drafts.filterStatus')}
             <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-              {['all', 'draft', 'ready', 'scheduled', 'opened', 'sent', 'failed', 'archived'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
+              {['all', 'draft', 'scheduled', 'sent'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
             </select>
           </label>
           <label>{t('drafts.filterContact')}
             <select value={byPhone} onChange={(e) => setPhoneFilter(e.target.value)}>
               <option value="all">{t('status.all')}</option>
-              {numbers.map((n) => <option key={n} value={n}>{names[n] || `+${n}`}</option>)}
+              {numbers.map((n) => <option key={n} value={n}>{formatContact(names[n], n)}</option>)}
             </select>
           </label>
           <label>{t('common.styleProfile')}
@@ -446,17 +458,26 @@ export default function Dashboard() {
               {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
+          <label>{t('drafts.sort')}
+            <select value={sort} onChange={(e) => setSort(e.target.value)}>
+              {['desc', 'asc'].map((s) => <option key={s} value={s}>{t(`drafts.${s}`)}</option>)}
+            </select>
+          </label>
         </div>
         {!own.length ? <p>{t('drafts.empty')} <button className="inline-action" onClick={() => setTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>
           : !shown.length && <p>{t('drafts.noMatch')}</p>}
-        {shown.map((m) => <button type="button" className="bubble draft-clickable" key={m.id} aria-haspopup="dialog"
+        {ordered.map((m, i) => <Fragment key={m.id}>
+          {(!i || day(ordered[i - 1]) !== day(m)) && <div className="drafts-date-divider">{day(m)}</div>}
+          <button type="button" className="bubble draft-clickable" aria-haspopup="dialog"
           onClick={(e) => { opener.current = e.currentTarget; setActiveDraftId(m.id); }}>
+          <span className="bubble-time">{new Date(m.created_at).toLocaleTimeString(lang === 'id' ? 'id-ID' : undefined, { hour: '2-digit', minute: '2-digit' })}</span>
           <span className="preview">{format(m.final_text)}</span>
           <span className="draft-meta">
-            <span>{names[m.phone_e164] ? `${names[m.phone_e164]}, ` : ''}+{m.phone_e164}</span>
-            <b className="status-badge">{t(`status.${m.status}`)}</b>
+            <span>{formatContact(names[m.phone_e164], m.phone_e164)}</span>
+            <b className={`status-badge is-${m.status}`}>{t(`status.${m.status}`)}</b>
           </span>
-        </button>)}
+        </button>
+        </Fragment>)}
       </> : tab === 'Contacts' ? <Contacts contacts={contacts} messages={rows} country={prefs.country} reload={loadContacts} say={setNote} go={setTab} />
       : tab === 'Settings' ? <Settings key={JSON.stringify(prefs)} values={prefs} choices={choices} onSaved={apply} say={setNote} />
       : tab === 'Style Profiles' ? <Profiles profiles={profiles} messages={rows} tones={choices.tone} go={setTab} reload={loadProfiles} distill={distill} say={setNote} />

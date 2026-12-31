@@ -27,7 +27,7 @@ export default function Direct({ body, status, at, error, onDone, schedule = tru
   }
   if (status === 'sent') return null;
   return <div className="row">
-    <button disabled={busy || sent === body.text} onClick={send}>{t(busy ? 'send.sending' : status === 'failed' ? 'send.retry' : 'send.now')}</button>
+    <button disabled={busy || sent === body.text} onClick={send}>{t(busy ? 'send.sending' : error ? 'send.retry' : 'send.now')}</button>
     {schedule && <>
     {[10, 20, 30, 60].map((m) => <button key={m} type="button" onClick={() => setWhen(local(Date.now() + m * 60000))}>{m === 60 ? '+1h' : `+${m}m`}</button>)}
     <input type="datetime-local" aria-label={t('schedule.label')} value={when} onChange={(e) => setWhen(e.target.value)} />
@@ -37,7 +37,7 @@ export default function Direct({ body, status, at, error, onDone, schedule = tru
       <span>{t('status.scheduled')}: {new Date(at).toLocaleString()}</span>
       <button disabled={busy} onClick={() => call('/api/schedule', {}, 'schedule.cancelled', 'DELETE')}>{t('schedule.cancel')}</button>
     </>}
-    {status === 'failed' && <span>{t(error || 'send.failed')}</span>}
+    {status === 'draft' && error && <span>{t(error)}</span>}
     <span role="status">{note && t(note)}</span>
   </div>;
 }

@@ -32,7 +32,7 @@ export default function Reminders({ messages, names, change, Send, say, go }) {
     if (!granted) return say('reminders.blocked');
     setNotify(true); setEnabled(true); say('reminders.on');
   }
-  const list = messages.filter((m) => m.remind_at && !['sent', 'archived'].includes(m.status))
+  const list = messages.filter((m) => m.remind_at && m.status !== 'sent')
     .sort((a, b) => new Date(a.remind_at) - new Date(b.remind_at));
   return <>
     <p>{t('reminders.openOnly')}</p>
@@ -43,7 +43,7 @@ export default function Reminders({ messages, names, change, Send, say, go }) {
     {list.map((m) => <div className="bubble" key={m.id}>
       <p>{isDue(m) ? <b>{t('reminders.due')}</b> : new Date(m.remind_at).toLocaleString(lang === 'id' ? 'id-ID' : undefined)}</p>
       <div style={{ whiteSpace: 'pre-wrap' }}>{m.final_text}</div>
-      <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })}
+      <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text}
         direct={{ body: { messageId: m.id }, onDone: reload }} />
       <div className="row">
         <RemindInput message={m} change={change} />

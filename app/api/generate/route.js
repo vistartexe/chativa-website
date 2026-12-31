@@ -10,7 +10,7 @@ export async function POST(req) {
   if (!prompt?.trim()) return fail('Write what the message should say.', 400);
   const names = Array.isArray(variables) ? parseVariableList(variables.join(',')).slice(0, 20) : [];
   const recent = (column, value) => sb.from('messages').select('id, final_text').eq(column, value)
-    .eq('use_for_training', true).in('status', ['ready', 'sent', 'archived'])
+    .eq('use_for_training', true).in('status', ['sent'])
     .order('created_at', { ascending: false }).limit(20);
   const found = await Promise.all([phone && recent('phone_e164', phone), profile && recent('style_profile_id', profile)].filter(Boolean));
   const style = profile ? await sb.from('style_profiles').select('rules').eq('id', profile).single() : null;
