@@ -9,7 +9,7 @@ export default function Overview({ messages, go }) {
   const percent = (n) => n === null ? t('overview.noData') : `${Math.round(n * 100)}%`;
   return <>
     <dl>
-      {[['Drafts', 'overview.pending', s.pending], ['send', 'overview.sent', s.sent], ['Reminders', 'overview.due', s.due], ['external', 'overview.openRate', percent(s.openRate)],
+      {[['Drafts', 'overview.pending', s.pending], ['send', 'overview.sent', s.sent], ['external', 'overview.openRate', percent(s.openRate)],
         ['clock', 'overview.time', s.seconds === null ? t('overview.noData') : t('overview.seconds', { n: Math.round(s.seconds) })]]
         .map(([icon, label, value]) => <div className="stat" key={label}><dt><Icon name={icon} />{t(label)}</dt><dd>{value}</dd></div>)}
     </dl>

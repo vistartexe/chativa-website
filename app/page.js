@@ -3,7 +3,6 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { db } from '../lib/supabase';
 import { normalize, waLink, isLong, approved, getPhoneFormatExamples } from '../lib/wa';
-import { notifyOn } from '../lib/prefs';
 import PhoneInput from './PhoneInput';
 import Contacts from './Contacts';
 import Settings from './Settings';
@@ -11,12 +10,10 @@ import Profiles from './Profiles';
 import Training from './Training';
 import Direct from './Direct';
 import GatewayStatus from './GatewayStatus';
-import { parseCsv, parseVariableList, placeholders, buildCsvTemplate, recipients, fill, MAX_ROWS } from '../lib/batch';
+import { parseCsv, headerVariables, placeholders, buildCsvTemplate, recipients, fill, MAX_ROWS } from '../lib/batch';
 import Overview from './Overview';
 import Guide from './Guide';
 import PageHeader from './PageHeader';
-import Reminders, { RemindInput } from './Reminders';
-import { isDue } from '../lib/stats';
 import Icon from './Icons';
 import { usePrefs } from './PrefsProvider';
 
@@ -28,17 +25,34 @@ const choices = {
 };
 const groups = {
   start: ['Guide', 'Overview'],
-  write: ['Compose', 'Drafts', 'Reminders'],
+  write: ['Compose', 'Drafts'],
   teach: ['Contacts', 'Style Profiles', 'Training Data'],
   prefs: ['Settings'],
 };
-const format = (t) => t.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) => {
+const format = (t) => t.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) => {
   if (i % 2 === 0) return s;
   const Tag = { '*': 'b', _: 'i', '~': 's' }[s[0]];
-  return <Tag key={i}>{s.slice(1, -1)}</Tag>;
+  const marks = s.startsWith('**') ? 2 : 1;
+  return <Tag key={i}>{s.slice(marks, -marks)}</Tag>;
 });
 
-function Send({ phone, name, text, onOpen, direct }) {
+function ResetButton({ onReset, disabled }) {
+  const { t } = usePrefs();
+  const [turns, setTurns] = useState(0);
+  return <button type="button" className="icon-reset-btn" aria-label={t('common.reset')} title={t('common.reset')} disabled={disabled}
+    onClick={() => { setTurns(turns + 1); onReset(); }}>
+    <span key={turns} className={turns ? 'spin' : undefined}><Icon name="reset" /></span>
+  </button>;
+}
+
+function Toggle({ label, on, disabled, onToggle }) {
+  return <label className={disabled ? 'toggle-row is-disabled' : 'toggle-row'}>
+    <button type="button" role="switch" aria-checked={on} className="switch" disabled={disabled} onClick={onToggle} />
+    <span>{label}</span>
+  </label>;
+}
+
+function Send({ phone, text, onOpen, direct }) {
   const { t } = usePrefs();
   const [qr, setQr] = useState('');
   const [note, setNote] = useState('');
@@ -51,7 +65,6 @@ function Send({ phone, name, text, onOpen, direct }) {
     onOpen?.();
   };
   return <div className="row">
-    <span>{name} +{phone}</span>
     <Direct schedule={!!direct?.schedule} {...direct} body={{ ...direct?.body, phone, text }} />
     {isLong(text)
       ? <button onClick={copy}>{t('send.copy')}</button>
@@ -59,6 +72,57 @@ function Send({ phone, name, text, onOpen, direct }) {
     {!isLong(text) && <button onClick={async () => setQr(await QRCode.toDataURL(link))}>{t('send.qr')}</button>}
     <span role="status">{note && t(note)}</span>
     {qr && <div className="send-qr"><div className="qr-wrap"><img src={qr} alt={t('send.qrAlt')} /></div></div>}
+  </div>;
+}
+
+function DraftModal({ message: m, name, profiles, change, edit, reload, onClose }) {
+  const { t } = usePrefs();
+  const saved = useRef(m.final_text);
+  // Saved on blur and again on close, because closing with Escape never blurs the field.
+  const commit = () => {
+    if (m.final_text === saved.current) return;
+    saved.current = m.final_text;
+    change(m.id, { final_text: m.final_text });
+  };
+  const close = () => { commit(); onClose(); };
+  useEffect(() => {
+    const key = (e) => e.key === 'Escape' && close();
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  });
+  return <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="draft-title">
+      <div className="modal-head">
+        <h3 id="draft-title">{name ? `${name}, ` : ''}+{m.phone_e164}</h3>
+        <b className="status-badge">{t(`status.${m.status}`)}</b>
+        <button type="button" className="modal-close" autoFocus aria-label={t('common.close')} title={t('common.close')} onClick={close}>×</button>
+      </div>
+      <span className="field-head">{t('common.edit')}</span>
+      <div className="compose-edit-wrap">
+        <textarea aria-label={t('drafts.message')} value={m.final_text} onChange={(e) => edit(m.id, e.target.value)} onBlur={commit} />
+      </div>
+      <span className="field-head">{t('compose.preview')}</span>
+      <div className="bubble"><div className="preview">{format(m.final_text)}</div></div>
+      <Send phone={m.phone_e164} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })}
+        direct={{ schedule: true, body: { messageId: m.id, text: m.final_text }, status: m.status, at: m.scheduled_at, error: m.send_error, onDone: reload }} />
+      <div className="row">
+        <button onClick={() => change(m.id, { status: 'ready' })}>{t('drafts.markReady')}</button>
+        <button onClick={() => change(m.id, { status: 'sent' })}>{t('common.markSent')}</button>
+        <button onClick={() => change(m.id, { status: 'archived' })}>{t('drafts.archive')}</button>
+      </div>
+      <div className="row">
+        <label className="field-label">{t('common.styleProfile')}
+          <select aria-label={t('drafts.profileFor')} value={m.style_profile_id || ''} onChange={(e) => change(m.id, { style_profile_id: e.target.value || null })}>
+            <option value="">{t('common.noProfile')}</option>
+            {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+        <label><input type="checkbox" checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} /> {t('common.useForTraining')}</label>
+      </div>
+      <div className="row modal-danger">
+        <button onClick={async () => { if (confirm(t('drafts.confirmDelete')) && await change(m.id)) onClose(); }}>{t('common.delete')}</button>
+      </div>
+    </div>
   </div>;
 }
 
@@ -77,11 +141,16 @@ export default function Dashboard() {
   const [useVariables, setUseVariables] = useState(false);
   const [useCsv, setUseCsv] = useState(false);
   const [variablesInput, setVariablesInput] = useState('');
-  const [csv, setCsv] = useState(null);
+  const [fileName, setFileName] = useState('');
   const csvInput = useRef(null);
   const [saving, setSaving] = useState(false);
   const [rows, setRows] = useState([]);
   const [filter, setFilter] = useState('all');
+  const [phoneFilter, setPhoneFilter] = useState('all');
+  const [profileFilter, setProfileFilter] = useState('all');
+  const [activeDraftId, setActiveDraftId] = useState(null);
+  const opener = useRef(null);
+  useEffect(() => { if (!activeDraftId) opener.current?.focus(); }, [activeDraftId]);
   const [note, setNote] = useState('');
   useEffect(() => {
     if (!note) return;
@@ -131,13 +200,6 @@ export default function Dashboard() {
   }, [rows, profiles]);
   const made = useRef({});
   const landed = useRef(false);
-  const notified = useRef(new Set());
-  const [now, setNow] = useState(0);
-  useEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 30000);
-    return () => clearInterval(timer);
-  }, []);
   useEffect(() => {
     const refresh = () => {
       if (!document.hidden && document.activeElement?.tagName !== 'TEXTAREA') load();
@@ -149,33 +211,26 @@ export default function Dashboard() {
       document.removeEventListener('visibilitychange', refresh);
     };
   }, []);
-  const due = rows.filter((m) => isDue(m, now));
-  useEffect(() => {
-    if (!notifyOn()) return;
-    for (const m of due) {
-      const key = m.id + m.remind_at;
-      if (notified.current.has(key)) continue;
-      notified.current.add(key);
-      try { new Notification(t('notify.title'), { body: t('notify.body', { phone: m.phone_e164 }) }); } catch {}
-    }
-  }, [rows, now]);
   const raw = form.numbers.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
   const phones = [...new Set(raw.map((n) => normalize(n, composeCountry)).filter(Boolean))];
   const bad = raw.filter((n) => !normalize(n, composeCountry));
-  const variables = useVariables ? parseVariableList(variablesInput) : [];
-  const csvRows = (useCsv && csv?.rows) || [];
-  const csvActive = csvRows.length > 0;
-  const people = recipients(csvRows, text, composeCountry, names);
+  const variables = useVariables ? headerVariables(variablesInput) : [];
+  const table = useVariables ? parseCsv(variablesInput) : [];
+  const tableActive = table.length > 0;
+  const people = recipients(table, text, composeCountry, names);
   const validPeople = people.filter((r) => !r.problem);
-  const noColumn = csvActive ? [...new Set([...variables.map((v) => v.toLowerCase()), ...placeholders(text)])].filter((v) => !(v in csvRows[0])) : [];
-  const unfilled = csvActive ? [] : placeholders(text);
-  const targets = csvActive
+  const noColumn = tableActive ? placeholders(text).filter((v) => !(v in table[0])) : [];
+  const unfilled = tableActive ? [] : placeholders(text);
+  const targets = tableActive
     ? validPeople.map((r) => ({ phone: r.phone, text: r.text, generated: fill(original, r.data).text }))
     : phones.map((phone) => ({ phone, text, generated: original }));
-  const field = (k, label) => ({ value: form[k], 'aria-label': label, onChange: (e) => { started.current ||= Date.now(); setForm({ ...form, [k]: e.target.value }); } });
+  const profile = profiles.find((p) => p.id === form.profile);
+  const tone = profile?.default_tone || form.tone;
+  const setField = (k, value) => setForm((f) => ({ ...f, [k]: value }));
+  const field = (k, label) => ({ id: `compose-${k}`, value: form[k], 'aria-label': label, onChange: (e) => { started.current ||= Date.now(); setForm({ ...form, [k]: e.target.value }); } });
 
   async function load() {
-    const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, remind_at, created_at, opened_at, sent_at, compose_duration_ms, scheduled_at, wa_message_id, send_error').order('created_at', { ascending: false });
+    const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, created_at, opened_at, sent_at, compose_duration_ms, scheduled_at, wa_message_id, send_error').order('created_at', { ascending: false });
     if (error) setNote(error.message); else {
       setRows(data);
       if (!landed.current) { landed.current = true; if (!data.length) setTab('Guide'); }
@@ -186,7 +241,7 @@ export default function Dashboard() {
     setOptions([]); setEditedOptions([]); setActiveIdx(0); made.current = {};
     setBusy(true); setNote('');
     try {
-      const r = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, numbers: undefined, phone: !csvActive && phones.length === 1 ? phones[0] : null, variables: variables.length ? variables : undefined }) });
+      const r = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, tone, numbers: undefined, phone: !tableActive && phones.length === 1 ? phones[0] : null, variables: variables.length ? variables : undefined }) });
       const d = await r.json();
       if (!r.ok) return setNote(d.error);
       setOptions(d.options); setEditedOptions(d.options);
@@ -196,25 +251,23 @@ export default function Dashboard() {
   const updateActiveText = (value) => setEditedOptions((prev) => prev.map((item, i) => (i === activeIdx ? value : item)));
   const resetActiveOption = () => updateActiveText(original);
 
-  function clearCsv() {
-    setCsv(null);
+  function resetFile() {
+    setFileName('');
     if (csvInput.current) csvInput.current.value = '';
   }
   const toggleVariables = () => {
-    if (useVariables) { setUseCsv(false); clearCsv(); }
+    if (useVariables) { setUseCsv(false); resetFile(); }
     setUseVariables(!useVariables);
   };
   const toggleCsv = () => {
-    if (useCsv) clearCsv();
+    if (useCsv) resetFile();
     setUseCsv(!useCsv);
   };
   async function loadCsv(file) {
     if (!file) return;
     started.current ||= Date.now();
-    const rows = parseCsv(await file.text());
-    setCsv({ name: file.name, rows });
-    const headers = Object.keys(rows[0] || {}).filter((k) => k !== 'phone');
-    setVariablesInput((v) => v.trim() ? v : headers.map((h) => `{{${h}}}`).join(', '));
+    setVariablesInput((await file.text()).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'));
+    setFileName(file.name);
   }
   function downloadTemplate() {
     const a = document.createElement('a');
@@ -244,10 +297,22 @@ export default function Dashboard() {
     const { error } = await (patch ? q.update(patch) : q.delete()).eq('id', id);
     if (error) setNote(error.message);
     load();
+    return !error;
   }
+  const editRow = (id, final_text) => setRows((list) => list.map((r) => r.id === id ? { ...r, final_text } : r));
+  const own = rows.filter((m) => !m.imported);
+  const numbers = [...new Set(own.map((m) => m.phone_e164))];
+  // A filter whose number or profile has since gone falls back to All.
+  const byPhone = numbers.includes(phoneFilter) ? phoneFilter : 'all';
+  const byProfile = profiles.some((p) => p.id === profileFilter) ? profileFilter : 'all';
+  const shown = own.filter((m) => (filter === 'all' || m.status === filter)
+    && (byPhone === 'all' || m.phone_e164 === byPhone)
+    && (byProfile === 'all' || m.style_profile_id === byProfile));
+  const activeDraft = tab === 'Drafts' ? own.find((m) => m.id === activeDraftId) : undefined;
 
   return <>
-    <div className="shell">
+    <div role="status" aria-live="polite">{note && <div className="toast">{t(...[].concat(note))}</div>}</div>
+    <div className="shell" inert={!!activeDraft}>
       <aside id="sidebar">
         <div className="side-head">
           <div className="brand">
@@ -264,59 +329,75 @@ export default function Dashboard() {
             <span className="rail-toggle-avatar"><img src="/chativa.png" alt="Chativa" className="brand-logo-collapsed" title={email} /></span>
           </button>
         </div>
+        <GatewayStatus />
         <nav aria-label={t('nav.main')}>
           {Object.entries(groups).map(([group, pages]) => <Fragment key={group}>
             <p className="nav-group-label"><span className="label">{t(`group.${group}`)}</span></p>
-            {pages.map((p) => {
-              const count = p === 'Reminders' ? due.length : 0;
-              const label = t(`page.${p}`) + (count ? ` (${count})` : '');
-              return <button key={p} className="nav-item" title={collapsed ? label : undefined} aria-current={tab === p ? 'page' : undefined} onClick={() => setTab(p)}>
-                <Icon name={p} /><span className="label">{label}</span>{count > 0 && <span className="badge" />}
-              </button>;
-            })}
+            {pages.map((p) => <button key={p} className="nav-item" title={collapsed ? t(`page.${p}`) : undefined} aria-current={tab === p ? 'page' : undefined} onClick={() => setTab(p)}>
+              <Icon name={p} /><span className="label">{t(`page.${p}`)}</span>
+            </button>)}
           </Fragment>)}
           <button className="nav-item" title={collapsed ? t('nav.signOut') : undefined} onClick={async () => { await db().auth.signOut(); location.assign('/login'); }}>
             <Icon name="signOut" /><span className="label">{t('nav.signOut')}</span>
           </button>
         </nav>
-        <GatewayStatus />
       </aside>
     <main tabIndex={-1} className={tab === 'Compose' ? 'is-compose' : undefined}>
       <PageHeader key={tab} page={tab} />
-      <div role="status" aria-live="polite">{note && <div className="toast">{t(...[].concat(note))}</div>}</div>
       {tab === 'Compose' ? <>
         <div className="compose-switches">
-          <button type="button" className="compose-switch" aria-pressed={useVariables} onClick={toggleVariables}>{t('compose.insertVariable')}</button>
-          <button type="button" className="compose-switch" aria-pressed={useCsv} disabled={!useVariables} aria-disabled={!useVariables} onClick={toggleCsv}>{t('compose.uploadCsv')}</button>
+          <Toggle label={t('compose.insertVariable')} on={useVariables} onToggle={toggleVariables} />
+          <Toggle label={t('compose.uploadCsv')} on={useCsv} disabled={!useVariables} onToggle={toggleCsv} />
         </div>
+        <div className="field-head">
+          <label htmlFor="compose-numbers">{t('compose.numbersLabel')}</label>
+          <ResetButton disabled={!form.numbers} onReset={() => setField('numbers', '')} />
+        </div>
+        <PhoneInput country={composeCountry} onCountryChange={setComposeCountry} disabled={tableActive} placeholder={t('compose.numbers')} {...field('numbers', t('compose.numbers'))} />
+        <p className="hint">{tableActive ? t('compose.csvWins') : t('compose.numbersHint', getPhoneFormatExamples(composeCountry))}</p>
+        {!tableActive && bad.length > 0 && <p>{t('compose.badNumbers', { list: bad.join(', ') })}</p>}
         {useVariables && useCsv && <>
-          <div className="row">
+          <div className="compose-or-divider"><span>{t('common.or')}</span></div>
+          <div className="compose-csv-row">
             <input ref={csvInput} className="file-input" type="file" accept=".csv,text/csv" aria-label={t('compose.csvFile')} onChange={(e) => loadCsv(e.target.files[0])} />
             <button type="button" onClick={downloadTemplate}>{t('compose.downloadTemplate')}</button>
           </div>
-          {csv && <div role="status">
-            <div className="row">
-              <span>{csvActive ? t('compose.csvSummary', { file: csv.name, n: validPeople.length }) : t('compose.csvEmpty')}</span>
-              <button type="button" className="compose-quiet" onClick={clearCsv}>{t('compose.clearCsv')}</button>
-            </div>
-            {csvActive && !('phone' in csvRows[0]) && <p className="compose-warn">{t('compose.needPhone')}</p>}
-            {csvRows.length > MAX_ROWS && <p className="compose-warn">{t('compose.csvLimit', { n: csvRows.length })}</p>}
+        </>}
+        <div className="field-head">
+          <label htmlFor="compose-prompt">{t('common.goal')}</label>
+          <ResetButton disabled={!form.prompt} onReset={() => setField('prompt', '')} />
+        </div>
+        <p><textarea rows="3" {...field('prompt', t('common.goal'))} /></p>
+        {useVariables && <>
+          <div className="field-head">
+            <label htmlFor="compose-variables">{t('compose.variables')}</label>
+            <ResetButton disabled={!variablesInput && !fileName} onReset={() => { setVariablesInput(''); resetFile(); }} />
+          </div>
+          <p><textarea id="compose-variables" rows="5" spellCheck="false" placeholder={'phone,name,company\n0812-3456-7890,Sari,Toko Maju'} value={variablesInput}
+            onChange={(e) => { started.current ||= Date.now(); setVariablesInput(e.target.value); }} /></p>
+          <p className="hint">{t('compose.variablesHint')}{useCsv && ` ${t('compose.variablesCsvHint')}`}</p>
+          {(variablesInput.trim() || fileName) && <div role="status">
+            <p className="hint">{tableActive ? t('compose.csvSummary', { n: validPeople.length }) : t('compose.csvEmpty')}</p>
+            {tableActive && !('phone' in table[0]) && <p className="compose-warn">{t('compose.needPhone')}</p>}
+            {table.length > MAX_ROWS && <p className="compose-warn">{t('compose.csvLimit', { n: table.length })}</p>}
             {noColumn.length > 0 && <p className="compose-warn">{t('compose.missingColumns', { list: noColumn.map((v) => `{{${v}}}`).join(', ') })}</p>}
             {people.filter((r) => r.problem).map((r) => <p className="compose-warn" key={r.line}>{t('compose.row', { n: r.line, problem: t(`compose.${r.problem}`, { fields: r.missing.join(', ') }) })}</p>)}
           </div>}
-          <div className="compose-or-divider"><span>{t('common.or')}</span></div>
         </>}
-        <PhoneInput country={composeCountry} onCountryChange={setComposeCountry} disabled={csvActive} placeholder={t('compose.numbers')} {...field('numbers', t('compose.numbers'))} />
-        <p className="hint">{csvActive ? t('compose.csvWins') : t('compose.numbersHint', getPhoneFormatExamples(composeCountry))}</p>
-        {!csvActive && bad.length > 0 && <p>{t('compose.badNumbers', { list: bad.join(', ') })}</p>}
-        <p><textarea rows="3" placeholder={t('common.goal')} {...field('prompt', t('common.goal'))} /></p>
-        {useVariables && <p><input aria-label={t('compose.variables')} title={t('compose.variables')} placeholder="{{name}}, {{company}}" value={variablesInput} onChange={(e) => setVariablesInput(e.target.value)} /></p>}
-        <p><textarea rows="2" placeholder={t('compose.incoming')} {...field('incoming', t('compose.incoming'))} /></p>
-        <p className="hint">{t('compose.incomingHint')}</p>
+        <div className="field-head">
+          <label htmlFor="compose-incoming">{t('compose.incoming')}</label>
+          <ResetButton disabled={!form.incoming} onReset={() => setField('incoming', '')} />
+        </div>
+        <p><textarea rows="2" {...field('incoming', t('compose.incoming'))} /></p>
         <div className="compose-controls-row">
-          {['language', 'tone', 'length', 'emoji'].map((k) => <label className="compose-control" key={k}>{t(`choice.${k}`)}
-            <select {...field(k, t(`choice.${k}`))}>{choices[k].map((o) => <option key={o} value={o}>{t(`opt.${o}`)}</option>)}</select>
-          </label>)}
+          {['tone', 'language', 'length', 'emoji'].map((k) => {
+            const locked = k === 'tone' && !!profile;
+            return <label className={locked ? 'compose-control field-disabled' : 'compose-control'} key={k}>{t(`choice.${k}`)}
+              <select {...field(k, t(`choice.${k}`))} value={k === 'tone' ? tone : form[k]} disabled={locked}>{choices[k].map((o) => <option key={o} value={o}>{t(`opt.${o}`)}</option>)}</select>
+            </label>;
+          })}
+        </div>
+        <div className="compose-profile-row">
           <label className="compose-control">{t('common.styleProfile')}
             <select value={form.profile} onChange={(e) => setForm({ ...form, profile: e.target.value, tone: profiles.find((p) => p.id === e.target.value)?.default_tone || prefs.tone })}>
               <option value="">{t('common.noProfile')}</option>
@@ -330,11 +411,11 @@ export default function Dashboard() {
             {options.map((o, i) => <button key={i} type="button" aria-pressed={activeIdx === i} onClick={() => setActiveIdx(i)}>{t('compose.option', { n: i + 1 })}</button>)}
           </div>
           <div className="compose-compare-grid">
-            <span className="compose-compare-label">{t('common.edit')}</span>
+            <div className="compose-compare-label">
+              <span>{t('common.edit')}</span>
+              <ResetButton disabled={text === original} onReset={resetActiveOption} />
+            </div>
             <div className="compose-edit-wrap">
-              <div className="compose-edit-head">
-                <button type="button" className="compose-quiet" disabled={text === original} onClick={resetActiveOption}>{t('compose.reset')}</button>
-              </div>
               <textarea aria-label={t('compose.message')} value={text} onChange={(e) => updateActiveText(e.target.value)} />
             </div>
             <span className="compose-compare-label">{t('compose.preview')}</span>
@@ -347,40 +428,44 @@ export default function Dashboard() {
           </div>
         </>}
       </> : tab === 'Drafts' ? <>
-        <select aria-label={t('drafts.filter')} value={filter} onChange={(e) => setFilter(e.target.value)}>
-          {['all', 'draft', 'ready', 'scheduled', 'opened', 'sent', 'failed', 'archived'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
-        </select>
-        {!rows.some((m) => !m.imported) && <p>{t('drafts.empty')} <button className="inline-action" onClick={() => setTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
-        {rows.filter((m) => !m.imported && (filter === 'all' || m.status === filter)).map((m) => <div className="draft-card" key={m.id}>
-          <div className="bubble">
-            <textarea aria-label={t('drafts.message')} value={m.final_text} onChange={(e) => setRows(rows.map((r) => r.id === m.id ? { ...r, final_text: e.target.value } : r))} onBlur={() => change(m.id, { final_text: m.final_text })} />
-          </div>
-          <Send phone={m.phone_e164} name={names[m.phone_e164]} text={m.final_text} onOpen={() => ['draft', 'ready'].includes(m.status) && change(m.id, { status: 'opened' })}
-            direct={{ schedule: true, body: { messageId: m.id, text: m.final_text }, status: m.status, at: m.scheduled_at, error: m.send_error, onDone: load }} />
-          <div className="row">
-            <span className="draft-status">{t('drafts.statusLabel')} <b>{t(`status.${m.status}`)}</b></span>
-            <button onClick={() => change(m.id, { status: 'ready' })}>{t('drafts.markReady')}</button>
-            <button onClick={() => change(m.id, { status: 'sent' })}>{t('common.markSent')}</button>
-            <RemindInput message={m} change={change} />
-            <label className="field-label">{t('common.styleProfile')}
-              <select aria-label={t('drafts.profileFor')} value={m.style_profile_id || ''} onChange={(e) => change(m.id, { style_profile_id: e.target.value || null })}>
-                <option value="">{t('common.noProfile')}</option>
-                {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
-            <button onClick={() => change(m.id, { status: 'archived' })}>{t('drafts.archive')}</button>
-            <button onClick={() => confirm(t('drafts.confirmDelete')) && change(m.id)}>{t('common.delete')}</button>
-            <label><input type="checkbox" style={{ width: 'auto' }} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} /> {t('common.useForTraining')}</label>
-          </div>
-        </div>)}
+        <div className="drafts-filters">
+          <label>{t('drafts.filterStatus')}
+            <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+              {['all', 'draft', 'ready', 'scheduled', 'opened', 'sent', 'failed', 'archived'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
+            </select>
+          </label>
+          <label>{t('drafts.filterContact')}
+            <select value={byPhone} onChange={(e) => setPhoneFilter(e.target.value)}>
+              <option value="all">{t('status.all')}</option>
+              {numbers.map((n) => <option key={n} value={n}>{names[n] || `+${n}`}</option>)}
+            </select>
+          </label>
+          <label>{t('common.styleProfile')}
+            <select value={byProfile} onChange={(e) => setProfileFilter(e.target.value)}>
+              <option value="all">{t('status.all')}</option>
+              {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+        </div>
+        {!own.length ? <p>{t('drafts.empty')} <button className="inline-action" onClick={() => setTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>
+          : !shown.length && <p>{t('drafts.noMatch')}</p>}
+        {shown.map((m) => <button type="button" className="bubble draft-clickable" key={m.id} aria-haspopup="dialog"
+          onClick={(e) => { opener.current = e.currentTarget; setActiveDraftId(m.id); }}>
+          <span className="preview">{format(m.final_text)}</span>
+          <span className="draft-meta">
+            <span>{names[m.phone_e164] ? `${names[m.phone_e164]}, ` : ''}+{m.phone_e164}</span>
+            <b className="status-badge">{t(`status.${m.status}`)}</b>
+          </span>
+        </button>)}
       </> : tab === 'Contacts' ? <Contacts contacts={contacts} messages={rows} country={prefs.country} reload={loadContacts} say={setNote} go={setTab} />
       : tab === 'Settings' ? <Settings key={JSON.stringify(prefs)} values={prefs} choices={choices} onSaved={apply} say={setNote} />
       : tab === 'Style Profiles' ? <Profiles profiles={profiles} messages={rows} tones={choices.tone} go={setTab} reload={loadProfiles} distill={distill} say={setNote} />
       : tab === 'Training Data' ? <Training go={setTab} messages={rows} profiles={profiles} change={change} reload={load} say={setNote} />
-      : tab === 'Reminders' ? <Reminders go={setTab} messages={rows} names={names} change={change} Send={Send} say={setNote} />
       : tab === 'Guide' ? <Guide go={setTab} />
       : <Overview messages={rows} go={setTab} />}
     </main>
     </div>
+    {activeDraft && <DraftModal key={activeDraft.id} message={activeDraft} name={names[activeDraft.phone_e164]} profiles={profiles}
+      change={change} edit={editRow} reload={load} onClose={() => setActiveDraftId(null)} />}
   </>;
 }

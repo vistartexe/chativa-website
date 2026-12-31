@@ -30,9 +30,10 @@ English | [Bahasa Indonesia](README-ID.md)
 - **Semantic Similar-Message Search (`pgvector`):** Indexes up to 20 unembedded approved messages per generation using `models/gemini-embedding-2` (768 dimensions) and queries Supabase's `match_messages` RPC for the top 5 closest matches (boosting same-recipient history), automatically falling back to recent messages if embedding fails.
 - **Chat Export Import & Privacy Anonymization:** Import Android/iOS WhatsApp `.txt` chat exports or blank-line-separated plain text (up to the latest 300 messages), mask sender/custom names (`[name]`), emails (`[email]`), and phone numbers (`[number]`), and export approved non-imported data as `chativa-training.jsonl`.
 - **Contacts & E.164 Phone Normalization:** Store contacts with tags, notes, and per-contact message history using `libphonenumber-js` across 7 built-in country dial codes (`ID +62`, `MY +60`, `SG +65`, `AU +61`, `IN +91`, `GB +44`, `US +1`).
-- **Compose with Variables & CSV:** Turn on **Insert Variable** and **Upload CSV** in Compose to fill `{{placeholder}}` values from a comma- or semicolon-delimited file (up to 100 rows), with invalid/duplicate checks and a country-aware template download. Compose only saves drafts; send, schedule, and QR actions are in **Drafts**.
+- **Compose with Variables & CSV:** Turn on **Insert Variable** to type a recipient table (first row is the header, such as `phone,name,company`, then one row per person), or also turn on **Upload CSV** to fill the table from a comma- or semicolon-delimited file. Up to 100 rows, with invalid/duplicate checks and a country-aware template download. Picking a style profile locks the tone to its default.
+- **Drafts:** Filter by status, contact/number, and style profile. Select a message bubble to edit it and to send, schedule, show a QR code, change status, or delete.
 - **Multi-Mode Delivery & Scheduling:** Send manually via `wa.me` links and on-the-fly QR codes (switching to clipboard copy when URL-encoded text exceeds 1,800 characters), send directly through a Baileys gateway (`POST /api/whatsapp/send`, 1–4,096 characters with atomic row claiming to prevent duplicate sends), or schedule sends (`POST /api/schedule` with `+10m`, `+20m`, `+30m`, `+1h` presets or custom timestamps) processed by `/api/cron/send-scheduled` (up to 25 messages per run, spaced 3–8 seconds apart, with a 45-second guard inside a 60-second `maxDuration`).
-- **Reminders, Analytics & Bilingual UI:** Includes browser-notification reminders (active while the app tab is open), an Overview dashboard (pending, sent, due reminders, open rate, average compose time under 1 hour, and an 8-week Levenshtein edit-ratio trend), a live Gateway Status indicator (`/api/whatsapp/status`), English/Indonesian UI switching, light/dark themes, and invite-only Supabase authentication enforced by `proxy.js`.
+- **Analytics & Bilingual UI:** Includes an Overview dashboard (pending, sent, open rate, average compose time under 1 hour, and an 8-week Levenshtein edit-ratio trend), a live Gateway Status indicator (`/api/whatsapp/status`), English/Indonesian UI switching, light/dark themes, and invite-only Supabase authentication enforced by `proxy.js`.
 
 ---
 
@@ -76,7 +77,6 @@ chativa/
 │   ├── PhoneInput.js                     # Country-code selector + phone input component
 │   ├── PrefsProvider.js                  # Client context for UI language, theme, and sidebar state
 │   ├── Profiles.js                       # Style profile CRUD and rule distillation controls
-│   ├── Reminders.js                      # Due-reminder list and browser Notification API toggle
 │   ├── Settings.js                       # Theme, UI language, and default compose preferences
 │   ├── ThemeButton.js                    # Light/dark theme switcher
 │   ├── Training.js                       # WhatsApp .txt chat import, anonymizer, and JSONL export
@@ -265,7 +265,7 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/cron/send-schedul
 - [ ] A style profile generates rules after 10 approved messages.
 - [ ] Importing a WhatsApp `.txt` chat shows masked names (`[name]`) in the preview.
 - [ ] **Compose** with **Upload CSV** saves one validated draft per recipient.
-- [ ] A due reminder displays in **Reminders**, and **Overview** counts match **Drafts**.
+- [ ] **Drafts** filters work together, and **Overview** counts match **Drafts**.
 - [ ] After generating with a profile, `select count(embedding) from messages;` returns above `0`.
 - [ ] A second Supabase tester account cannot see the first tester's data (RLS check).
 

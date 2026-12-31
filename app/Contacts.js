@@ -47,8 +47,9 @@ export default function Contacts({ contacts, messages, country, reload, say, go 
     </div>
     {!contacts.length && <p>{t('contacts.empty')} <button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
     {contacts.map((c) => <section key={c.id}>
-      <h3>{c.display_name || t('contacts.noName')} +{c.phone_e164}</h3>
-      <p>{[c.tags.join(', '), c.notes].filter(Boolean).join('. ')}</p>
+      <h3>{c.display_name || t('contacts.noName')}, +{c.phone_e164}</h3>
+      {c.tags.length > 0 && <div className="contact-tags">{c.tags.map((tag, i) => <span className="contact-tag-pill" key={i}>{tag}</span>)}</div>}
+      {c.notes && <p className="contact-notes">{c.notes}</p>}
       <div className="row">
         <button onClick={() => setOpen(open === c.id ? '' : c.id)}>{t(open === c.id ? 'contacts.hide' : 'contacts.show')}</button>
         <button onClick={() => edit(c)}>{t('common.edit')}</button>

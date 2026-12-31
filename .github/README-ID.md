@@ -30,9 +30,10 @@
 - **Pencarian Pesan Serupa Secara Semantik (`pgvector`):** Mengindeks hingga 20 pesan disetujui yang belum memiliki embedding setiap kali menyusun pesan menggunakan `models/gemini-embedding-2` (768 dimensi) dan menjalankan RPC `match_messages` di Supabase untuk mengambil 5 kecocokan terdekat (memprioritaskan riwayat penerima yang sama), dengan fallback otomatis ke pesan terbaru jika embedding gagal.
 - **Impor Ekspor Chat & Anonimisasi Privasi:** Impor file ekspor chat WhatsApp `.txt` dari Android/iOS atau teks biasa berpemisah baris kosong (hingga 300 pesan terbaru), menyembunyikan nama pengirim/kustom (`[name]`), email (`[email]`), dan nomor telepon (`[number]`), serta mengekspor data pelatihan yang disetujui (non-impor) sebagai `chativa-training.jsonl`.
 - **Kontak & Normalisasi Nomor E.164:** Simpan kontak beserta tag, catatan, dan riwayat pesan per kontak dengan `libphonenumber-js` untuk 7 kode negara bawaan (`ID +62`, `MY +60`, `SG +65`, `AU +61`, `IN +91`, `GB +44`, `US +1`).
-- **Variabel & CSV di Compose:** Aktifkan **Insert Variable** dan **Upload CSV** di Compose untuk mengisi `{{placeholder}}` dari berkas berpemisah koma atau titik koma (maksimal 100 baris), dengan pemeriksaan nomor tidak valid/duplikat dan templat sesuai negara. Compose hanya menyimpan draf; kirim, jadwal, dan QR ada di **Drafts**.
+- **Variabel & CSV di Compose:** Aktifkan **Insert Variable** untuk mengetik tabel penerima (baris pertama judul kolom, mis. `phone,name,company`, lalu satu baris per orang), atau aktifkan juga **Upload CSV** untuk mengisi tabel dari berkas berpemisah koma atau titik koma. Maksimal 100 baris, dengan pemeriksaan nomor tidak valid/duplikat dan templat sesuai negara. Memilih profil gaya mengunci nada ke bawaan profil.
+- **Drafts:** Saring menurut status, kontak/nomor, dan profil gaya. Pilih gelembung pesan untuk menyunting, mengirim, menjadwalkan, menampilkan QR, mengubah status, atau menghapus.
 - **Beragam Mode Pengiriman & Penjadwalan:** Kirim manual via tautan `wa.me` dan kode QR otomatis (beralih ke salin clipboard jika teks hasil URL-encode melebihi 1.800 karakter), kirim langsung melalui gateway Baileys (`POST /api/whatsapp/send`, 1–4.096 karakter dengan klaim baris atomik untuk mencegah kirim ganda), atau jadwalkan pesan (`POST /api/schedule` dengan pintasan `+10m`, `+20m`, `+30m`, `+1h` atau waktu kustom) yang diproses oleh `/api/cron/send-scheduled` (hingga 25 pesan per eksekusi, jeda 3–8 detik antarpesan, batas aman 45 detik dalam `maxDuration` 60 detik).
-- **Pengingat, Analitik & UI Dwibahasa:** Dilengkapi pengingat notifikasi browser (aktif saat tab aplikasi terbuka), dasbor Ringkasan (jumlah draf, terkirim, jatuh tempo, rasio buka, rata-rata waktu menyusun di bawah 1 jam, dan tren rasio suntingan Levenshtein 8 minggu), indikator status gateway realtime (`/api/whatsapp/status`), pilihan bahasa UI Inggris/Indonesia, tema terang/gelap, serta autentikasi Supabase khusus undangan via `proxy.js`.
+- **Analitik & UI Dwibahasa:** Dilengkapi dasbor Ringkasan (jumlah draf, terkirim, rasio buka, rata-rata waktu menyusun di bawah 1 jam, dan tren rasio suntingan Levenshtein 8 minggu), indikator status gateway realtime (`/api/whatsapp/status`), pilihan bahasa UI Inggris/Indonesia, tema terang/gelap, serta autentikasi Supabase khusus undangan via `proxy.js`.
 
 ---
 
@@ -76,7 +77,6 @@ chativa/
 │   ├── PhoneInput.js                     # Pemilih kode negara + input nomor telepon
 │   ├── PrefsProvider.js                  # Context client untuk bahasa UI, tema, dan sidebar
 │   ├── Profiles.js                       # Pengelolaan profil gaya dan tombol distilasi aturan
-│   ├── Reminders.js                      # Daftar pengingat jatuh tempo dan tombol notifikasi browser
 │   ├── Settings.js                       # Pengaturan tema, bahasa UI, dan bawaan penyusunan pesan
 │   ├── ThemeButton.js                    # Pengalih tema terang/gelap
 │   ├── Training.js                       # Impor chat .txt WhatsApp, anonimizer, dan ekspor JSONL
@@ -265,7 +265,7 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/cron/send-schedul
 - [ ] Profil gaya menghasilkan aturan setelah memiliki 10 pesan yang disetujui.
 - [ ] Impor chat `.txt` menampilkan nama yang disamarkan (`[name]`) pada pratinjau.
 - [ ] **Compose** dengan **Upload CSV** menyimpan satu draf tervalidasi per penerima.
-- [ ] Pengingat yang jatuh tempo tampil di **Reminders**, dan angka **Overview** sesuai dengan **Drafts**.
+- [ ] Saringan **Drafts** bekerja bersamaan, dan angka **Overview** sesuai dengan **Drafts**.
 - [ ] Setelah menyusun pesan memakai profil, `select count(embedding) from messages;` bernilai lebih dari `0`.
 - [ ] Akun penguji kedua tidak dapat melihat data akun penguji pertama (verifikasi RLS).
 
