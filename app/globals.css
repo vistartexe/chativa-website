@@ -193,7 +193,7 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 /* Narrow screens: the sidebar sits on top and collapses to a row of icons */
 @media(max-width:700px){
   .shell{display:block}
-  aside,[data-rail="collapsed"] aside{position:static;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line);transition:none}
+  aside,[data-rail="collapsed"] aside{position:sticky;top:0;z-index:30;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line);transition:none}
   aside nav{flex-direction:row;flex-wrap:wrap}
   .nav-group-label{width:100%}
   .rail-toggle>.icon{transform:rotate(90deg)}
@@ -274,11 +274,12 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 .right-panel{position:sticky;top:0;flex:1 1 300px;min-width:280px;height:100dvh;padding:16px;background:var(--card);border-left:1px solid var(--line);font-size:13px}
 .logs-panel{overflow-y:auto;overscroll-behavior:contain}
 .saved-panel{display:flex;flex-direction:column;overflow:hidden}
-.saved-panel-head{flex:none;padding-bottom:8px;border-bottom:1px solid var(--line)}
-.saved-panel-head h3{margin:0 0 4px;font-size:16px}
-.saved-panel-head .hint{margin:0}
+.right-panel>summary{flex:none;font-size:16px;font-weight:800;cursor:pointer}
+.logs-panel>.hint{margin:4px 0 8px}
+.saved-panel-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.saved-panel-description{flex:none;margin:4px 0 8px}
 .saved-panel-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-top:8px}
-.logs-panel summary{font-weight:800;cursor:pointer}
+.saved-panel-empty{margin-top:4px}
 .logs-panel ol{list-style:none;margin:0;padding:0}
 .logs-panel li{padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .logs-panel li.is-success{color:#15803d}.logs-panel li.is-error{color:#b45309}
@@ -288,8 +289,7 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
   .page-content{flex-direction:column;align-items:stretch}
   .page-content main,.page-content main.is-compose{flex:1 0 auto;max-width:100%;width:100%}
   .right-panel{width:100%;min-width:0;flex:none;border-left:0;border-top:1px solid var(--line)}
-  /* Sticks to the bottom of the content column only, so it never covers the sidebar. */
-  .logs-panel{position:sticky;top:auto;bottom:0;z-index:20;height:auto;max-height:30dvh;padding:10px 16px}
+  .logs-panel{position:static;top:auto;bottom:auto;z-index:auto;height:auto;max-height:30dvh;padding:10px 16px}
   .saved-panel{position:static;height:auto;max-height:55dvh}
 }
 .gateway{margin-top:4px}
@@ -302,7 +302,7 @@ aside nav>.nav-group-label:first-child{margin-top:6px}
   [data-rail="collapsed"] .gateway{order:1;width:auto;margin:0;gap:6px;padding:8px 4px}
   [data-rail="collapsed"] .gateway .label{display:block;opacity:1;transform:none}
   [data-rail="collapsed"] .rail-toggle{order:2;margin-left:auto}
-  [data-rail="collapsed"] aside nav{order:3;width:100%}
+  [data-rail="collapsed"] aside nav{display:none}
 }
 
 /* Contacts, Style Profiles, Training Data: titled fields */

@@ -106,21 +106,21 @@ export default function Training({ draft, setDraft, messages, profiles, reload, 
 // The right-hand panel of the Training Data page.
 export function TrainingSavedPanel({ messages, change, go, onOpenMessage }) {
   const { t } = usePrefs();
-  return <section className="right-panel saved-panel" aria-label={t('training.saved')}>
-    <div className="saved-panel-head">
-      <h3>{t('training.saved')}</h3>
-      <p className="hint">{t('training.untick')}</p>
+  return <details className="right-panel saved-panel" aria-label={t('training.saved')} open>
+    <summary>{t('training.saved')}</summary>
+    <div className="saved-panel-body">
+      <p className="hint saved-panel-description">{t('training.untick')}</p>
+      <div className="saved-panel-scroll">
+        {!messages.length && <p className="saved-panel-empty">{t('training.empty')} <button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
+        {messages.slice(0, 200).map((m) => {
+          const status = m.imported ? 'imported' : m.status;
+          return <div className="training-row" key={m.id}>
+            <input type="checkbox" aria-label={t('common.useForTraining')} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} />
+            <button type="button" className="training-msg-link" aria-haspopup="dialog" onClick={(e) => onOpenMessage(m.id, e.currentTarget)}>{m.final_text}</button>
+            <span className={`status-pill is-${status}`}>{t(`status.${status}`)}</span>
+          </div>;
+        })}
+      </div>
     </div>
-    <div className="saved-panel-scroll">
-      {!messages.length && <p>{t('training.empty')} <button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
-      {messages.slice(0, 200).map((m) => {
-        const status = m.imported ? 'imported' : m.status;
-        return <div className="training-row" key={m.id}>
-          <input type="checkbox" aria-label={t('common.useForTraining')} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} />
-          <button type="button" className="training-msg-link" aria-haspopup="dialog" onClick={(e) => onOpenMessage(m.id, e.currentTarget)}>{m.final_text}</button>
-          <span className={`status-pill is-${status}`}>{t(`status.${status}`)}</span>
-        </div>;
-      })}
-    </div>
-  </section>;
+  </details>;
 }

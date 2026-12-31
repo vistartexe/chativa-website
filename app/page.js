@@ -436,7 +436,10 @@ export default function Dashboard() {
         <nav aria-label={t('nav.main')}>
           {Object.entries(groups).map(([group, pages]) => <Fragment key={group}>
             <p className="nav-group-label"><span className="label">{t(`group.${group}`)}</span></p>
-            {pages.map((p) => <button key={p} className="nav-item" title={collapsed ? t(`page.${p}`) : undefined} aria-current={tab === p ? 'page' : undefined} onClick={() => setTab(p)}>
+            {pages.map((p) => <button key={p} className="nav-item" title={collapsed ? t(`page.${p}`) : undefined} aria-current={tab === p ? 'page' : undefined} onClick={() => {
+              setTab(p);
+              if (window.matchMedia('(max-width: 700px)').matches) setRail('collapsed');
+            }}>
               <Icon name={p} /><span className="label">{t(`page.${p}`)}</span>
             </button>)}
           </Fragment>)}
@@ -453,14 +456,7 @@ export default function Dashboard() {
           <Toggle label={t('compose.insertVariable')} on={useVariables} onToggle={toggleVariables} />
           <Toggle label={t('compose.uploadCsv')} on={useCsv} disabled={!useVariables} onToggle={toggleCsv} />
         </div>
-        <div className="field-head">
-          <label htmlFor="compose-numbers">{t('compose.numbersLabel')}</label>
-          <ResetButton disabled={!form.numbers} onReset={() => setField('numbers', '')} />
-        </div>
-        <PhoneInput country={composeCountry} onCountryChange={setComposeCountry} disabled={tableActive} placeholder={t('compose.numbers')} {...field('numbers', t('compose.numbers'))} />
-        <p className="hint">{tableActive ? t('compose.csvWins') : t('compose.numbersHint', getPhoneFormatExamples(composeCountry))}</p>
         {useVariables && useCsv && <>
-          <div className="compose-or-divider"><span>{t('common.or')}</span></div>
           <div className="field-head">
             <label htmlFor="compose-csv">{t('compose.uploadCsvTitle')}</label>
             <ResetButton disabled={!fileName} onReset={clearCsv} />
@@ -470,7 +466,14 @@ export default function Dashboard() {
             <button type="button" onClick={downloadTemplate}>{t('compose.downloadTemplate')}</button>
           </div>
           <p className="hint">{t('compose.uploadCsvNote')}</p>
+          <div className="compose-or-divider"><span>{t('common.or')}</span></div>
         </>}
+        <div className="field-head">
+          <label htmlFor="compose-numbers">{t('compose.numbersLabel')}</label>
+          <ResetButton disabled={!form.numbers} onReset={() => setField('numbers', '')} />
+        </div>
+        <PhoneInput country={composeCountry} onCountryChange={setComposeCountry} disabled={tableActive} placeholder={t('compose.numbers')} {...field('numbers', t('compose.numbers'))} />
+        <p className="hint">{tableActive ? t('compose.csvWins') : t('compose.numbersHint', getPhoneFormatExamples(composeCountry))}</p>
         <div className="field-head">
           <label htmlFor="compose-prompt">{t('common.goal')}</label>
           <ResetButton disabled={!form.prompt} onReset={() => setField('prompt', '')} />
@@ -580,6 +583,7 @@ export default function Dashboard() {
     </main>
     {(tab === 'Compose' || tab === 'Drafts') && <details className="right-panel logs-panel" open>
       <summary>{t('logs.title')}</summary>
+      <p className="hint">{t('logs.description')}</p>
       {!pageLogs.length && <p>{t('logs.empty')}</p>}
       <ol>{pageLogs.map((x) => <li key={x.id} className={`is-${x.level}`}><time>{formatTime(x.time, lang)}</time>{t(...[].concat(x.msg))}</li>)}</ol>
     </details>}
