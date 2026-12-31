@@ -24,6 +24,9 @@ button:not(:disabled):active,.btn:active{transform:translateY(1px) scale(.97);bo
 button:disabled{opacity:.55;cursor:not-allowed}
 .icon-btn{display:grid;place-items:center;width:42px;height:42px;padding:0;background:var(--card);color:var(--ink);border:1px solid var(--line)}
 .inline-action{margin-left:8px}
+p:has(> .inline-action){display:flex;flex-wrap:nowrap;align-items:center;gap:8px;font-size:clamp(12px,3.8vw,16px)}
+p:has(> .inline-action)>span:first-child{flex:1 1 auto;min-width:0}
+p:has(> .inline-action)>.inline-action{flex:none;margin:0;padding:clamp(6px,2vw,10px) clamp(8px,3vw,16px);white-space:nowrap}
 .settings-default label{display:inline-flex;align-items:center;gap:8px}
 
 nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
@@ -272,10 +275,11 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 .training-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0}
 .training-msg-link{flex:1;min-width:0;padding:4px 0;background:none;color:var(--ink);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .training-msg-link:not(:disabled):hover,.training-msg-link:not(:disabled):active{transform:none;box-shadow:none;filter:none;text-decoration:underline}
-/* Main column plus the right-hand panel, which takes all the width that is left. */
+/* Pages with a side panel let the main column use the remaining width. */
 .page-content{flex:1 1 auto;min-width:0;display:flex;align-items:flex-start;min-height:100dvh}
 .page-content main{flex:1 1 640px;min-width:0;max-width:760px;margin:0;outline:0}
-.right-panel{position:sticky;top:0;flex:1 1 300px;min-width:280px;height:100dvh;padding:16px;background:var(--card);border-left:1px solid var(--line);font-size:13px}
+.page-content.has-right-panel main{flex:1 1 0;max-width:none}
+.right-panel{position:sticky;top:0;flex:0 0 320px;min-width:280px;height:100dvh;padding:16px;background:var(--card);border-left:1px solid var(--line);font-size:13px}
 .logs-panel{overflow-y:auto;overscroll-behavior:contain}
 .saved-panel{display:flex;flex-direction:column;overflow:hidden}
 .right-panel>summary{flex:none;font-size:16px;font-weight:800;cursor:pointer}

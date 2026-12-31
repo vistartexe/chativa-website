@@ -55,7 +55,7 @@ export default function Contacts({ draft, setDraft, contacts, country, reload, s
       <button onClick={save}>{t(form.id ? 'contacts.save' : 'contacts.add')}</button>
       {form.id && <button onClick={reset}>{t('common.cancel')}</button>}
     </div>
-    {!contacts.length && <p>{t('contacts.empty')} <button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
+    {!contacts.length && <p><span>{t('contacts.empty')}</span><button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
     {contacts.map((c) => <section key={c.id}>
       <h3>{formatContact(c.display_name, c.phone_e164)}</h3>
       {c.tags.length > 0 && <div className="contact-tags">{c.tags.map((tag, i) => <span className="contact-tag-pill" key={i}>{tag}</span>)}</div>}

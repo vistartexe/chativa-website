@@ -560,7 +560,7 @@ export default function Dashboard() {
             </select>
           </label>
         </div>
-        {!own.length ? <p>{t('drafts.empty')} <button className="inline-action" onClick={() => setTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>
+        {!own.length ? <p><span>{t('drafts.empty')}</span><button className="inline-action" onClick={() => setTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>
           : !shown.length && <p>{t('drafts.noMatch')}</p>}
         {ordered.map((g, i) => <Fragment key={g.key}>
           {(!i || day(ordered[i - 1]) !== day(g)) && <div className="drafts-date-divider">{day(g)}</div>}

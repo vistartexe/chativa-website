@@ -30,7 +30,7 @@ export default function Profiles({ draft, setDraft, profiles, messages, tones, r
       </label>
       <button disabled={!name.trim()} onClick={async () => await run(table().insert({ name: name.trim(), default_tone: tone })) && setName('')}>{t('profiles.add')}</button>
     </div>
-    {!profiles.length && <p>{t('profiles.empty')} <button className="inline-action" onClick={() => go('Training Data')}>{t('common.goTo', { page: t('page.Training Data') })}</button></p>}
+    {!profiles.length && <p><span>{t('profiles.empty')}</span><button className="inline-action" onClick={() => go('Training Data')}>{t('common.goTo', { page: t('page.Training Data') })}</button></p>}
     {profiles.map((p) => {
       const count = messages.filter((m) => m.style_profile_id === p.id && approved(m)).length;
       return <section key={p.id}>

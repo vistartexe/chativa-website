@@ -111,7 +111,7 @@ export function TrainingSavedPanel({ messages, change, go, onOpenMessage }) {
     <div className="saved-panel-body">
       <p className="hint saved-panel-description">{t('training.untick')}</p>
       <div className="saved-panel-scroll">
-        {!messages.length && <p className="saved-panel-empty">{t('training.empty')} <button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
+        {!messages.length && <p className="saved-panel-empty"><span>{t('training.empty')}</span><button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
         {messages.slice(0, 200).map((m) => {
           const status = m.imported ? 'imported' : m.status;
           return <div className="training-row" key={m.id}>

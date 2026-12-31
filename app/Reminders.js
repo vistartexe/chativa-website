@@ -39,7 +39,7 @@ export default function Reminders({ messages, names, change, Send, say, go }) {
     <button type="button" className={enabled ? 'notif-btn is-on' : 'notif-btn'} onClick={toggle}>
       <Icon name="bell" className={shaking ? 'bell-shake' : ''} />{t(enabled ? 'reminders.disable' : 'reminders.enable')}
     </button>
-    {!list.length && <p>{t('reminders.empty')} <button className="inline-action" onClick={() => go('Drafts')}>{t('common.goTo', { page: t('page.Drafts') })}</button></p>}
+    {!list.length && <p><span>{t('reminders.empty')}</span><button className="inline-action" onClick={() => go('Drafts')}>{t('common.goTo', { page: t('page.Drafts') })}</button></p>}
     {list.map((m) => <div className="bubble" key={m.id}>
       <p>{isDue(m) ? <b>{t('reminders.due')}</b> : new Date(m.remind_at).toLocaleString(lang === 'id' ? 'id-ID' : undefined)}</p>
       <div style={{ whiteSpace: 'pre-wrap' }}>{m.final_text}</div>
