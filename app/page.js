@@ -448,7 +448,7 @@ export default function Dashboard() {
           </button>
         </nav>
       </aside>
-    <div className={`page-content${hasRightPanel ? ' has-right-panel' : ''}`}>
+    <div key={tab} className={`page-content${hasRightPanel ? ' has-right-panel' : ''}`}>
     <main tabIndex={-1} className={tab === 'Compose' || tab === 'Drafts' ? 'is-compose' : undefined}>
       <PageHeader key={tab} page={tab} />
       {tab === 'Compose' ? <>

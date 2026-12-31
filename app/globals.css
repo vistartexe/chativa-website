@@ -276,7 +276,8 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 .training-msg-link{flex:1;min-width:0;padding:4px 0;background:none;color:var(--ink);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .training-msg-link:not(:disabled):hover,.training-msg-link:not(:disabled):active{transform:none;box-shadow:none;filter:none;text-decoration:underline}
 /* Pages with a side panel let the main column use the remaining width. */
-.page-content{flex:1 1 auto;min-width:0;display:flex;align-items:flex-start;min-height:100dvh}
+.page-content{flex:1 1 auto;min-width:0;display:flex;align-items:flex-start;min-height:100dvh;animation:dashboard-page-enter .28s ease both}
+@keyframes dashboard-page-enter{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
 .page-content main{flex:1 1 640px;min-width:0;max-width:760px;margin:0;outline:0}
 .page-content.has-right-panel main{flex:1 1 0;max-width:none}
 .right-panel{position:sticky;top:0;flex:0 0 320px;min-width:280px;height:100dvh;padding:16px;background:var(--card);border-left:1px solid var(--line);font-size:13px}
