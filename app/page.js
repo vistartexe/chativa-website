@@ -14,6 +14,7 @@ import { parseCsv, headerVariables, placeholders, buildCsvTemplate, recipients, 
 import Overview from './Overview';
 import Guide from './Guide';
 import PageHeader from './PageHeader';
+import { formatDate, formatTime } from '../lib/date';
 import Icon from './Icons';
 import { usePrefs } from './PrefsProvider';
 
@@ -52,31 +53,29 @@ function Toggle({ label, on, disabled, onToggle }) {
   </label>;
 }
 
-function Send({ phone, text, onOpen, direct, extra }) {
+function Send({ phone, text, onOpen, direct, extra, say }) {
   const { t } = usePrefs();
   const [qr, setQr] = useState('');
-  const [note, setNote] = useState('');
   const link = waLink(phone, text);
   useEffect(() => setQr(''), [link]);
   const copy = async () => {
     await navigator.clipboard.writeText(text);
-    setNote('send.copied');
+    say?.('send.copied');
     window.open(`https://wa.me/${phone}`);
     onOpen?.();
   };
   return <div className="row">
-    <Direct schedule={!!direct?.schedule} {...direct} body={{ ...direct?.body, phone, text }} />
+    <Direct say={say} schedule={!!direct?.schedule} {...direct} body={{ ...direct?.body, phone, text }} />
     {isLong(text)
       ? <button onClick={copy}>{t('send.copy')}</button>
       : <a className="btn" href={link} target="_blank" rel="noreferrer" onClick={onOpen}>{t('send.open')}</a>}
-    {!isLong(text) && <button onClick={async () => setQr(await QRCode.toDataURL(link))}>{t('send.qr')}</button>}
+    {!isLong(text) && <><span className="send-or">{t('common.or')}</span><button onClick={async () => setQr(await QRCode.toDataURL(link))}>{t('send.qr')}</button></>}
     {extra}
-    <span role="status">{note && t(note)}</span>
     {qr && <div className="send-qr"><div className="qr-wrap"><img src={qr} alt={t('send.qrAlt')} /></div></div>}
   </div>;
 }
 
-function DraftModal({ message: m, name, profiles, change, edit, reload, onClose }) {
+function DraftModal({ message: m, name, profiles, change, edit, reload, onClose, say }) {
   const { t } = usePrefs();
   const saved = useRef(m.final_text);
   // Saved on blur and again on close, because closing with Escape never blurs the field.
@@ -94,8 +93,8 @@ function DraftModal({ message: m, name, profiles, change, edit, reload, onClose 
   return <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
     <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="draft-title">
       <div className="modal-head">
-        <h3 id="draft-title">{formatContact(name, m.phone_e164)}</h3>
-        <b className={`status-badge is-${m.status}`}>{t(`status.${m.status}`)}</b>
+        <h3 id="draft-title">{m.imported ? t('training.saved') : formatContact(name, m.phone_e164)}</h3>
+        <b className={`status-pill is-${m.status}`}>{t(`status.${m.status}`)}</b>
         <button type="button" className="modal-close" autoFocus aria-label={t('common.close')} title={t('common.close')} onClick={close}>×</button>
       </div>
       <span className="field-head">{t('common.edit')}</span>
@@ -104,9 +103,9 @@ function DraftModal({ message: m, name, profiles, change, edit, reload, onClose 
       </div>
       <span className="field-head">{t('compose.preview')}</span>
       <div className="bubble"><div className="preview">{format(m.final_text)}</div></div>
-      <Send phone={m.phone_e164} text={m.final_text}
+      {!m.imported && <Send say={say} phone={m.phone_e164} text={m.final_text}
         extra={<><span className="action-sep" /><button onClick={() => change(m.id, { status: 'sent' })}>{t('common.markSent')}</button></>}
-        direct={{ schedule: true, body: { messageId: m.id, text: m.final_text }, status: m.status, at: m.scheduled_at, error: m.send_error, onDone: reload }} />
+        direct={{ schedule: true, body: { messageId: m.id, text: m.final_text }, status: m.status, at: m.scheduled_at, error: m.send_error, onDone: reload }} />}
       <div className="row">
         <label className="field-label">{t('common.styleProfile')}
           <select aria-label={t('drafts.profileFor')} value={m.style_profile_id || ''} onChange={(e) => change(m.id, { style_profile_id: e.target.value || null })}>
@@ -149,12 +148,25 @@ export default function Dashboard() {
   const [activeDraftId, setActiveDraftId] = useState(null);
   const opener = useRef(null);
   useEffect(() => { if (!activeDraftId) opener.current?.focus(); }, [activeDraftId]);
-  const [note, setNote] = useState('');
+  const [toast, setToast] = useState(null);
+  const [logs, setLogs] = useState([]);
+  const seq = useRef(0);
+  const log = (msg, level) => {
+    const id = ++seq.current;
+    setLogs((l) => [{ id, time: Date.now(), level, msg }, ...l].slice(0, 200));
+    return id;
+  };
+  const setNote = (msg) => {
+    if (!msg) return setToast(null);
+    const level = / |noServer|bad|invalid|fail|need|duplicate|blocked|wait|already|nothing/i.test([].concat(msg)[0]) ? 'error' : 'success';
+    setToast({ id: log(msg, level), msg, level });
+  };
   useEffect(() => {
-    if (!note) return;
-    const timer = setTimeout(() => setNote(''), 5000);
-    return () => clearTimeout(timer);
-  }, [note]);
+    if (!toast?.id) return;
+    const out = setTimeout(() => setToast((x) => x && { ...x, exiting: true }), 4750);
+    const end = setTimeout(() => setToast(null), 5000);
+    return () => { clearTimeout(out); clearTimeout(end); };
+  }, [toast?.id]);
   const [busy, setBusy] = useState(false);
   const [train, setTrain] = useState(true);
   const [contacts, setContacts] = useState([]);
@@ -236,6 +248,7 @@ export default function Dashboard() {
   }
 
   async function generate() {
+    warnings.forEach((w) => log(w, 'error'));
     setOptions([]); setEditedOptions([]); setActiveIdx(0); made.current = {};
     setBusy(true); setNote('');
     try {
@@ -267,6 +280,7 @@ export default function Dashboard() {
     setVariablesInput((await file.text()).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'));
     setFileName(file.name);
   }
+  const clearCsv = () => { setVariablesInput(''); resetFile(); };
   function downloadTemplate() {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([buildCsvTemplate(variables, composeCountry)], { type: 'text/csv' }));
@@ -276,6 +290,7 @@ export default function Dashboard() {
   }
 
   async function save() {
+    warnings.forEach((w) => log(w, 'error'));
     // A message already saved from here is not added again.
     const fresh = targets.filter((x) => !made.current[x.phone + x.text]);
     if (!fresh.length) return setNote('note.already');
@@ -306,7 +321,7 @@ export default function Dashboard() {
   const shown = own.filter((m) => (filter === 'all' || m.status === filter)
     && (byPhone === 'all' || m.phone_e164 === byPhone)
     && (byProfile === 'all' || m.style_profile_id === byProfile));
-  const activeDraft = tab === 'Drafts' ? own.find((m) => m.id === activeDraftId) : undefined;
+  const activeDraft = rows.find((m) => m.id === activeDraftId);
 
   const list = (v) => v.map((x) => `{{${x}}}`).join(', ');
   const warnings = [
@@ -319,13 +334,11 @@ export default function Dashboard() {
     options.length > 0 && unfilled.length > 0 && t('compose.unfilled', { list: list(unfilled) }),
   ].filter(Boolean);
   const warnBox = warnings.length > 0 && <div className="compose-warnings">{warnings.map((w, i) => <p key={i}>{w}</p>)}</div>;
-  const noteKey = [].concat(note)[0] || '';
-  const toastKind = / |noServer|bad|invalid|fail|need/i.test(noteKey) ? 'is-error' : 'is-success';
-  const day = (m) => new Date(m.created_at).toLocaleDateString(lang === 'id' ? 'id-ID' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const day = (m) => formatDate(m.created_at, lang);
   const ordered = sort === 'desc' ? shown : [...shown].reverse();
 
   return <>
-    <div role="status" aria-live="polite">{note && <div key={String(note)} className={`toast ${toastKind}`}>{t(...[].concat(note))}<div className="toast-progress" /></div>}</div>
+    <div role="status" aria-live="polite">{toast && <div key={toast.id} className={`toast is-${toast.level}${toast.exiting ? ' is-exiting' : ''}`}>{t(...[].concat(toast.msg))}</div>}</div>
     <div className="shell" inert={!!activeDraft}>
       <aside id="sidebar">
         <div className="side-head">
@@ -356,7 +369,7 @@ export default function Dashboard() {
           </button>
         </nav>
       </aside>
-    <main tabIndex={-1} className={tab === 'Compose' ? 'is-compose' : undefined}>
+    <main tabIndex={-1} className={tab === 'Compose' || tab === 'Drafts' ? 'is-compose' : undefined}>
       <PageHeader key={tab} page={tab} />
       {tab === 'Compose' ? <>
         <div className="compose-switches">
@@ -371,9 +384,12 @@ export default function Dashboard() {
         <p className="hint">{tableActive ? t('compose.csvWins') : t('compose.numbersHint', getPhoneFormatExamples(composeCountry))}</p>
         {useVariables && useCsv && <>
           <div className="compose-or-divider"><span>{t('common.or')}</span></div>
-          <p className="compose-section-title">{t('compose.uploadCsvTitle')}</p>
+          <div className="field-head">
+            <label htmlFor="compose-csv">{t('compose.uploadCsvTitle')}</label>
+            <ResetButton disabled={!fileName} onReset={clearCsv} />
+          </div>
           <div className="compose-csv-row">
-            <input ref={csvInput} className="file-input" type="file" accept=".csv,text/csv" aria-label={t('compose.csvFile')} onChange={(e) => loadCsv(e.target.files[0])} />
+            <input id="compose-csv" ref={csvInput} className="file-input" type="file" accept=".csv,text/csv" aria-label={t('compose.csvFile')} onChange={(e) => loadCsv(e.target.files[0])} />
             <button type="button" onClick={downloadTemplate}>{t('compose.downloadTemplate')}</button>
           </div>
           <p className="hint">{t('compose.uploadCsvNote')}</p>
@@ -470,23 +486,28 @@ export default function Dashboard() {
           {(!i || day(ordered[i - 1]) !== day(m)) && <div className="drafts-date-divider">{day(m)}</div>}
           <button type="button" className="bubble draft-clickable" aria-haspopup="dialog"
           onClick={(e) => { opener.current = e.currentTarget; setActiveDraftId(m.id); }}>
-          <span className="bubble-time">{new Date(m.created_at).toLocaleTimeString(lang === 'id' ? 'id-ID' : undefined, { hour: '2-digit', minute: '2-digit' })}</span>
+          <span className="bubble-time">{t('drafts.madeOn', { time: formatTime(m.created_at, lang) })}</span>
           <span className="preview">{format(m.final_text)}</span>
           <span className="draft-meta">
             <span>{formatContact(names[m.phone_e164], m.phone_e164)}</span>
-            <b className={`status-badge is-${m.status}`}>{t(`status.${m.status}`)}</b>
+            <b className={`status-pill is-${m.status}`}>{t(`status.${m.status}`)}</b>
           </span>
         </button>
         </Fragment>)}
-      </> : tab === 'Contacts' ? <Contacts contacts={contacts} messages={rows} country={prefs.country} reload={loadContacts} say={setNote} go={setTab} />
+      </> : tab === 'Contacts' ? <Contacts contacts={contacts} country={prefs.country} reload={loadContacts} say={setNote} go={setTab} />
       : tab === 'Settings' ? <Settings key={JSON.stringify(prefs)} values={prefs} choices={choices} onSaved={apply} say={setNote} />
       : tab === 'Style Profiles' ? <Profiles profiles={profiles} messages={rows} tones={choices.tone} go={setTab} reload={loadProfiles} distill={distill} say={setNote} />
-      : tab === 'Training Data' ? <Training go={setTab} messages={rows} profiles={profiles} change={change} reload={load} say={setNote} />
+      : tab === 'Training Data' ? <Training onOpenMessage={(id, el) => { opener.current = el; setActiveDraftId(id); }} go={setTab} messages={rows} profiles={profiles} change={change} reload={load} say={setNote} />
       : tab === 'Guide' ? <Guide go={setTab} />
       : <Overview messages={rows} go={setTab} />}
     </main>
+    <details className="logs-panel" open>
+      <summary>{t('logs.title')}</summary>
+      {!logs.length && <p>{t('logs.empty')}</p>}
+      <ol>{logs.map((x) => <li key={x.id} className={`is-${x.level}`}><time>{formatTime(x.time, lang)}</time>{t(...[].concat(x.msg))}</li>)}</ol>
+    </details>
     </div>
     {activeDraft && <DraftModal key={activeDraft.id} message={activeDraft} name={names[activeDraft.phone_e164]} profiles={profiles}
-      change={change} edit={editRow} reload={load} onClose={() => setActiveDraftId(null)} />}
+      say={setNote} change={change} edit={editRow} reload={load} onClose={() => setActiveDraftId(null)} />}
   </>;
 }

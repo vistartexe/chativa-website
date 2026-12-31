@@ -7,10 +7,9 @@ import PhoneInput from './PhoneInput';
 import { usePrefs } from './PrefsProvider';
 const empty = { display_name: '', phone_e164: '', tags: '', notes: '' };
 
-export default function Contacts({ contacts, messages, country, reload, say, go }) {
-  const { t, lang } = usePrefs();
+export default function Contacts({ contacts, country, reload, say, go }) {
+  const { t } = usePrefs();
   const [form, setForm] = useState(empty);
-  const [open, setOpen] = useState('');
   const [picked, setPicked] = useState('');
   const dial = picked || country;
   const reset = () => { setForm(empty); setPicked(''); };
@@ -52,15 +51,9 @@ export default function Contacts({ contacts, messages, country, reload, say, go 
       {c.tags.length > 0 && <div className="contact-tags">{c.tags.map((tag, i) => <span className="contact-tag-pill" key={i}>{tag}</span>)}</div>}
       {c.notes && <p className="contact-notes">{c.notes}</p>}
       <div className="row">
-        <button onClick={() => setOpen(open === c.id ? '' : c.id)}>{t(open === c.id ? 'contacts.hide' : 'contacts.show')}</button>
         <button onClick={() => edit(c)}>{t('common.edit')}</button>
-        <button onClick={() => remove(c.id)}>{t('common.delete')}</button>
+        <button className="btn-danger" onClick={() => remove(c.id)}>{t('common.delete')}</button>
       </div>
-      {open === c.id && (messages.filter((m) => m.phone_e164 === c.phone_e164).map((m) => <div className="bubble" key={m.id}>
-        <div style={{ whiteSpace: 'pre-wrap' }}>{m.final_text}</div>
-        <small>{new Date(m.created_at).toLocaleString(lang === 'id' ? 'id-ID' : undefined)}, {t(`status.${m.status}`)}</small>
-      </div>))}
-      {open === c.id && !messages.some((m) => m.phone_e164 === c.phone_e164) && <p>{t('contacts.noMessages')}</p>}
     </section>)}
   </>;
 }

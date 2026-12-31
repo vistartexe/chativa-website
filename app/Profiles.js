@@ -33,7 +33,7 @@ export default function Profiles({ profiles, messages, tones, reload, distill, s
           onBlur={(e) => e.target.value !== p.rules && run(table().update({ rules: e.target.value }).eq('id', p.id))} />
         <div className="row">
           <button disabled={count < 10} onClick={() => distill(p.id)}>{t('profiles.rewrite')}</button>
-          <button onClick={() => confirm(t('profiles.confirmDelete')) && run(table().delete().eq('id', p.id))}>{t('common.delete')}</button>
+          <button className="btn-danger" onClick={() => confirm(t('profiles.confirmDelete')) && run(table().delete().eq('id', p.id))}>{t('common.delete')}</button>
         </div>
       </section>;
     })}

@@ -5,7 +5,7 @@ import { approved, mask } from '../lib/wa';
 import { parseChat, anonymize } from '../lib/chat';
 import { usePrefs } from './PrefsProvider';
 
-export default function Training({ messages, profiles, change, reload, say, go }) {
+export default function Training({ messages, profiles, change, reload, say, go, onOpenMessage }) {
   const { t } = usePrefs();
   const [raw, setRaw] = useState('');
   const [me, setMe] = useState('');
@@ -66,9 +66,11 @@ export default function Training({ messages, profiles, change, reload, say, go }
     <h3>{t('training.saved')}</h3>
     <p className="hint">{t('training.untick')}</p>
     {!messages.length && <p>{t('training.empty')} <button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
-    {messages.slice(0, 200).map((m) => <div className="row" key={m.id}>
-      <label><input type="checkbox" checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} /> {m.final_text.slice(0, 100)}</label>
-      {m.imported ? <button onClick={() => change(m.id)}>{t('common.delete')}</button> : <small>{t(`status.${m.status}`)}</small>}
+    {messages.slice(0, 200).map((m) => <div className="training-row" key={m.id}>
+      <input type="checkbox" aria-label={t('common.useForTraining')} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} />
+      <button type="button" className="training-msg-link" aria-haspopup="dialog" onClick={(e) => onOpenMessage(m.id, e.currentTarget)}>{m.final_text}</button>
+      {m.imported && <button onClick={() => change(m.id)}>{t('common.delete')}</button>}
+      <span className={`status-pill is-${m.status}`}>{t(`status.${m.status}`)}</span>
     </div>)}
   </>;
 }
