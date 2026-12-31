@@ -108,7 +108,9 @@ chativa/
 │   ├── step3.sql                         # Step 3: style_profiles table and relation
 │   ├── step4.sql                         # Step 4: imported flag on messages
 │   ├── step5.sql                         # Step 5: pgvector extension, 768-dim embedding, match_messages RPC
-│   └── step6.sql                         # Step 6: scheduled_at, wa_message_id, send_error, scheduled index
+│   ├── step6.sql                         # Step 6: scheduled_at, wa_message_id, send_error, scheduled index
+│   ├── step7.sql                         # Step 7: statuses reduced to draft, scheduled, sent
+│   └── step8.sql                         # Step 8: batch_id and batch_pos for multi-recipient drafts
 ├── .env.example                          # Environment variable template
 ├── .gitignore                            # Ignores node_modules, .next, and .env* (except .env.example)
 ├── package.json                          # Scripts and dependencies
@@ -188,6 +190,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    4. `supabase/step4.sql` — adds the `imported` boolean column for chat exports.
    5. `supabase/step5.sql` — enables the `vector` (`pgvector`) extension, adds `embedding vector(768)`, auto-clears embeddings on edit, and creates `match_messages`.
    6. `supabase/step6.sql` — *(required for direct & scheduled sending)* adds `scheduled_at`, `wa_message_id`, `send_error`, extends allowed statuses (`scheduled`, `failed`), and adds the partial due-schedule index.
+   7. `supabase/step7.sql` — reduces statuses to `draft`, `scheduled`, and `sent`.
+   8. `supabase/step8.sql` — *(required before deploying this version)* adds `batch_id` and `batch_pos` so multi-recipient saves show as one batch.
 
 2. **Configure invite-only authentication:**
    - Go to **Authentication → Sign In / Providers** (or **Authentication → Settings**) and turn **OFF** *"Allow new users to sign up"*.

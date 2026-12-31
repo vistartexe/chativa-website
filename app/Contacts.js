@@ -1,24 +1,32 @@
 'use client';
 import { formatContact } from '../lib/wa';
-import { useState } from 'react';
 import { db } from '../lib/supabase';
 import { countries, normalize } from '../lib/wa';
 import PhoneInput from './PhoneInput';
+import ResetButton from './ResetButton';
 import { usePrefs } from './PrefsProvider';
 const empty = { display_name: '', phone_e164: '', tags: '', notes: '' };
 
-export default function Contacts({ contacts, country, reload, say, go }) {
+export default function Contacts({ draft, setDraft, contacts, country, reload, say, go }) {
   const { t } = usePrefs();
-  const [form, setForm] = useState(empty);
-  const [picked, setPicked] = useState('');
+  const { form, picked } = draft;
+  const set = (patch) => setDraft((d) => ({ ...d, form: { ...d.form, ...patch } }));
+  const setPicked = (value) => setDraft((d) => ({ ...d, picked: value }));
   const dial = picked || country;
-  const reset = () => { setForm(empty); setPicked(''); };
+  const reset = () => setDraft({ form: empty, picked: '' });
   // Saved numbers already carry their country code, so show it with + and match the dropdown to it.
-  const edit = (c) => {
-    setForm({ ...c, phone_e164: `+${c.phone_e164}`, tags: c.tags.join(', ') });
-    setPicked(Object.keys(countries).find((k) => c.phone_e164.startsWith(String(countries[k]))) || '');
-  };
-  const field = (k, label) => <p><input aria-label={label} placeholder={label} value={form[k] || ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></p>;
+  const edit = (c) => setDraft({
+    form: { ...c, phone_e164: `+${c.phone_e164}`, tags: c.tags.join(', ') },
+    picked: Object.keys(countries).find((k) => c.phone_e164.startsWith(String(countries[k]))) || '',
+  });
+  const head = (k, id, label, onReset = () => set({ [k]: '' })) => <div className="field-head">
+    <label htmlFor={id}>{label}</label>
+    <ResetButton disabled={!form[k]} onReset={onReset} />
+  </div>;
+  const field = (k, id, label) => <>
+    {head(k, id, label)}
+    <p><input id={id} placeholder={label} value={form[k] || ''} onChange={(e) => set({ [k]: e.target.value })} /></p>
+  </>;
   async function save() {
     const phone = normalize(form.phone_e164.trim(), dial);
     if (!phone) return say('contacts.badPhone');
@@ -32,15 +40,17 @@ export default function Contacts({ contacts, country, reload, say, go }) {
     if (!confirm(t('contacts.confirmDelete'))) return;
     const { error } = await db().from('contacts').delete().eq('id', id);
     if (error) say(error.message);
+    else if (form.id === id) reset();
     reload();
   }
   return <>
-    {field('display_name', t('contacts.name'))}
-    <PhoneInput country={dial} onCountryChange={setPicked} aria-label={t('contacts.phone')} placeholder={t('contacts.phone')}
-      value={form.phone_e164} onChange={(e) => setForm({ ...form, phone_e164: e.target.value })} />
-    {field('tags', t('contacts.tags'))}
+    {field('display_name', 'contacts-name', t('contacts.name'))}
+    {head('phone_e164', 'contacts-phone', t('contacts.phone'), () => setDraft((d) => ({ form: { ...d.form, phone_e164: '' }, picked: '' })))}
+    <PhoneInput country={dial} onCountryChange={setPicked} id="contacts-phone" placeholder={t('contacts.phone')}
+      value={form.phone_e164} onChange={(e) => set({ phone_e164: e.target.value })} />
+    {field('tags', 'contacts-tags', t('contacts.tags'))}
     <p className="hint">{t('contacts.tagsHint')}</p>
-    {field('notes', t('contacts.notes'))}
+    {field('notes', 'contacts-notes', t('contacts.notes'))}
     <div className="row">
       <button onClick={save}>{t(form.id ? 'contacts.save' : 'contacts.add')}</button>
       {form.id && <button onClick={reset}>{t('common.cancel')}</button>}

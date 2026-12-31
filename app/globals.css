@@ -71,7 +71,6 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .options-slider button:not(:disabled):hover{transform:none;box-shadow:none;filter:none}
 
 /* Compose: switches, controls, Edit/Preview grid and save row */
-.shell main.is-compose{max-width:920px}
 .compose-switches{display:flex;flex-wrap:wrap;gap:10px 24px;margin:0 0 16px}
 .toggle-row{display:inline-flex;align-items:center;gap:10px;font-weight:600;cursor:pointer}
 .toggle-row.is-disabled{opacity:.45;cursor:not-allowed}
@@ -119,10 +118,11 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 @media(max-width:640px){.compose-compare-grid{grid-template-columns:1fr;padding-left:0}.compose-compare-label{padding-top:0}}
 
 /* Drafts: filters, clickable bubbles and the pop-up */
-.drafts-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:8px;font-size:14px}
-.drafts-filters label{display:flex;flex-direction:column;gap:4px}
-.drafts-filters select{width:100%;min-width:0;text-overflow:ellipsis}
-@media(max-width:520px){.drafts-filters{grid-template-columns:minmax(0,1fr)}}
+.drafts-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px;font-size:13px}
+.drafts-filters label{display:flex;flex-direction:column;gap:4px;min-width:0}
+.drafts-filters select{width:100%;min-width:0;padding:8px 26px 8px 8px;font-size:13px;text-overflow:ellipsis}
+@media(max-width:760px){.drafts-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:460px){.drafts-filters{grid-template-columns:minmax(0,1fr)}}
 .draft-clickable{display:block;width:calc(100% - 10px);margin:18px 10px 18px 0;text-align:left;color:var(--ink);background:var(--bubble);border-radius:14px 0 14px 14px;transition:transform .16s ease,box-shadow .16s ease;overflow-wrap:anywhere}
 .draft-clickable:not(:disabled):hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(0,0,0,.08);filter:none}
 .draft-clickable:not(:disabled):active{transform:none;filter:none}
@@ -154,7 +154,6 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 
 /* Sidebar: full width, or an icon rail when html[data-rail=collapsed] */
 .shell{display:flex;align-items:flex-start}
-.shell main{flex:1;min-width:0;margin:0;outline:0}
 aside{position:sticky;top:0;flex:none;width:240px;height:100dvh;padding:12px;overflow:hidden auto;background:var(--card);border-right:1px solid var(--line);transition:width .25s cubic-bezier(.4,0,.2,1)}
 .side-head{display:flex;align-items:flex-start}
 .brand{flex:1;min-width:0;padding-left:8px;overflow:hidden;white-space:nowrap}
@@ -261,8 +260,6 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 .status-pill.is-sent{color:#15803d}.status-pill.is-draft{color:#c2410c}.status-pill.is-scheduled{color:#1d4ed8}
 [data-theme="dark"] .status-pill.is-sent{color:#4ade80}[data-theme="dark"] .status-pill.is-draft{color:#fb923c}[data-theme="dark"] .status-pill.is-scheduled{color:#60a5fa}
 .send-or{font-size:13px;color:var(--muted);padding:0 2px}
-.drafts-filters label:nth-child(4){grid-column:3}
-@media(max-width:520px){.drafts-filters label:nth-child(4){grid-column:auto}}
 .draft-clickable{width:100%;max-width:none;margin-right:0}
 .bubble-time{margin-bottom:8px}
 .btn-danger{background:#dc2626;color:#fff}.btn-danger:not(:disabled):hover{background:#b91c1c;filter:none}
@@ -270,7 +267,17 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 .training-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0}
 .training-msg-link{flex:1;min-width:0;padding:4px 0;background:none;color:var(--ink);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .training-msg-link:not(:disabled):hover,.training-msg-link:not(:disabled):active{transform:none;box-shadow:none;filter:none;text-decoration:underline}
-.logs-panel{position:sticky;top:0;flex:none;width:280px;height:100dvh;overflow:auto;padding:16px;background:var(--card);border-left:1px solid var(--line);font-size:13px}
+/* Main column plus the right-hand panel, which takes all the width that is left. */
+.page-content{flex:1 1 auto;min-width:0;display:flex;align-items:flex-start;min-height:100dvh}
+.page-content main{flex:1 1 640px;min-width:0;max-width:760px;margin:0;outline:0}
+.page-content main.is-compose{max-width:920px}
+.right-panel{position:sticky;top:0;flex:1 1 300px;min-width:280px;height:100dvh;padding:16px;background:var(--card);border-left:1px solid var(--line);font-size:13px}
+.logs-panel{overflow-y:auto;overscroll-behavior:contain}
+.saved-panel{display:flex;flex-direction:column;overflow:hidden}
+.saved-panel-head{flex:none;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.saved-panel-head h3{margin:0 0 4px;font-size:16px}
+.saved-panel-head .hint{margin:0}
+.saved-panel-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-top:8px}
 .logs-panel summary{font-weight:800;cursor:pointer}
 .logs-panel ol{list-style:none;margin:0;padding:0}
 .logs-panel li{padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
@@ -278,8 +285,12 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 [data-theme="dark"] .logs-panel li.is-success{color:#4ade80}[data-theme="dark"] .logs-panel li.is-error{color:#fbbf24}
 .logs-panel time{display:block;color:var(--muted);font-size:12px}
 @media(max-width:1100px){
-  .logs-panel{position:fixed;inset:auto 0 0;z-index:30;width:auto;height:auto;max-height:30dvh;padding:10px 16px;border-left:0;border-top:1px solid var(--line)}
-  .shell main{padding-bottom:32dvh}
+  .page-content{flex-direction:column;align-items:stretch}
+  .page-content main,.page-content main.is-compose{flex:1 0 auto;max-width:100%;width:100%}
+  .right-panel{width:100%;min-width:0;flex:none;border-left:0;border-top:1px solid var(--line)}
+  /* Sticks to the bottom of the content column only, so it never covers the sidebar. */
+  .logs-panel{position:sticky;top:auto;bottom:0;z-index:20;height:auto;max-height:30dvh;padding:10px 16px}
+  .saved-panel{position:static;height:auto;max-height:55dvh}
 }
 .gateway{margin-top:4px}
 aside nav{margin-top:0}
@@ -293,3 +304,22 @@ aside nav>.nav-group-label:first-child{margin-top:6px}
   [data-rail="collapsed"] .rail-toggle{order:2;margin-left:auto}
   [data-rail="collapsed"] aside nav{order:3;width:100%}
 }
+
+/* Contacts, Style Profiles, Training Data: titled fields */
+.profile-add-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin:10px 0}
+.profile-name{flex:1 1 240px;min-width:0}
+.status-pill.is-imported{color:#7c3aed}
+[data-theme="dark"] .status-pill.is-imported{color:#c084fc}
+
+/* Batch drafts */
+.batch-status-group{display:inline-flex;flex-wrap:wrap;gap:6px}
+.modal-title{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.modal-edit-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px;margin-bottom:4px}
+.modal-edit-head .field-head{margin-bottom:0}
+.modal-edit-head .field-label{min-width:0;font-size:13px}
+.modal-edit-head select{min-width:0;max-width:100%;padding-top:6px;padding-bottom:6px}
+.batch-recipient-block{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.batch-recipient-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.batch-recipient-name{min-width:0;font-weight:600;overflow-wrap:anywhere}
+/* On phones the template button drops below, so the file name stays readable. */
+@media(max-width:460px){.training-file-row{flex-wrap:wrap}.training-file-row .file-input{flex-basis:100%}}

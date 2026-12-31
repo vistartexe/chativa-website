@@ -1,17 +1,39 @@
 'use client';
-import { useState } from 'react';
+import { useRef } from 'react';
 import { db } from '../lib/supabase';
 import { approved, mask } from '../lib/wa';
-import { parseChat, anonymize } from '../lib/chat';
+import { parseChat, anonymize, buildTrainingTemplate } from '../lib/chat';
 import { usePrefs } from './PrefsProvider';
+import ResetButton from './ResetButton';
 
-export default function Training({ messages, profiles, change, reload, say, go, onOpenMessage }) {
-  const { t } = usePrefs();
-  const [raw, setRaw] = useState('');
-  const [me, setMe] = useState('');
-  const [hide, setHide] = useState('');
-  const [profile, setProfile] = useState('');
-  const [busy, setBusy] = useState(false);
+export default function Training({ draft, setDraft, messages, profiles, reload, say }) {
+  const { t, lang } = usePrefs();
+  const { raw, me, hide, profile, fileName, busy } = draft;
+  const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
+  const fileInput = useRef(null);
+  // The browser empties a file input when the page is left, so put the chosen file back.
+  const attach = (el) => {
+    fileInput.current = el;
+    if (!el || !draft.file || el.files.length) return;
+    const list = new DataTransfer();
+    list.items.add(draft.file);
+    el.files = list.files;
+  };
+  const clearFile = () => {
+    if (fileInput.current) fileInput.current.value = '';
+    set({ file: null, fileName: '', raw: '', me: '' });
+  };
+  async function loadFile(e) {
+    const file = e.target.files[0];
+    if (file) set({ file, fileName: file.name, raw: await file.text(), me: '' });
+  }
+  function downloadTemplate() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buildTrainingTemplate(lang)], { type: 'text/plain;charset=utf-8' }));
+    a.download = 'chativa-training-template.txt';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  }
   const chat = parseChat(raw);
   const senders = [...new Set(chat.map((m) => m.sender))];
   // Text without chat timestamps counts as your own messages, split on blank lines.
@@ -20,15 +42,15 @@ export default function Training({ messages, profiles, change, reload, say, go, 
   const clean = mine.slice(-300).map((s) => anonymize(s, names));
 
   async function add() {
-    setBusy(true);
+    set({ busy: true });
     // Old dates keep imports behind your real messages.
     const base = Date.UTC(2000, 0, 1);
     const { error } = await db().from('messages').insert(clean.map((text, i) => ({
       phone_e164: '', prompt_input: 'Imported', generated_text: text, final_text: text, status: 'sent',
       imported: true, style_profile_id: profile, created_at: new Date(base + i * 1000).toISOString() })));
-    setBusy(false);
+    set({ busy: false });
     if (error) return say(error.message);
-    setRaw(''); say(['training.imported', { n: clean.length }]); reload();
+    clearFile(); say(['training.imported', { n: clean.length }]); reload();
   }
   function download() {
     const lines = messages.filter((m) => approved(m) && !m.imported)
@@ -40,16 +62,31 @@ export default function Training({ messages, profiles, change, reload, say, go, 
     a.click();
   }
   return <>
-    <p><input type="file" accept=".txt" aria-label={t('training.file')} onChange={async (e) => { const f = e.target.files[0]; if (f) { setRaw(await f.text()); setMe(''); } }} /></p>
-    <p><textarea rows="5" aria-label={t('training.text')} placeholder={t('training.textPlaceholder')} value={raw} onChange={(e) => setRaw(e.target.value)} /></p>
+    <div className="field-head">
+      <label htmlFor="training-file">{t('training.file')}</label>
+      <ResetButton disabled={!fileName && !raw} onReset={clearFile} />
+    </div>
+    <div className="compose-csv-row training-file-row">
+      <input id="training-file" ref={attach} className="file-input" type="file" accept=".txt,text/plain" onChange={loadFile} />
+      <button type="button" onClick={downloadTemplate}>{t('training.downloadTemplate')}</button>
+    </div>
+    <div className="field-head">
+      <label htmlFor="training-raw">{t('training.text')}</label>
+      <ResetButton disabled={!raw} onReset={() => set({ raw: '', me: '' })} />
+    </div>
+    <p><textarea id="training-raw" rows="5" placeholder={t('training.textPlaceholder')} value={raw} onChange={(e) => set({ raw: e.target.value })} /></p>
     {senders.length > 0 && <p><label className="field-label">{t('training.yourName')}
-      <select value={me} onChange={(e) => setMe(e.target.value)}>
+      <select value={me} onChange={(e) => set({ me: e.target.value })}>
         <option value="">{t('training.whichName')}</option>{senders.map((s) => <option key={s}>{s}</option>)}
       </select>
     </label></p>}
-    <p><input aria-label={t('training.hideLabel')} placeholder={t('training.hidePlaceholder')} value={hide} onChange={(e) => setHide(e.target.value)} /></p>
+    <div className="field-head">
+      <label htmlFor="training-hide">{t('training.hideLabel')}</label>
+      <ResetButton disabled={!hide} onReset={() => set({ hide: '' })} />
+    </div>
+    <p><input id="training-hide" placeholder={t('training.hidePlaceholder')} value={hide} onChange={(e) => set({ hide: e.target.value })} /></p>
     <p><label className="field-label">{t('training.importProfile')}
-      <select value={profile} onChange={(e) => setProfile(e.target.value)}>
+      <select value={profile} onChange={(e) => set({ profile: e.target.value })}>
         <option value="">{t(profiles.length ? 'training.chooseProfile' : 'training.addProfile')}</option>
         {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
@@ -63,14 +100,27 @@ export default function Training({ messages, profiles, change, reload, say, go, 
       <button onClick={download}>{t('training.export')}</button>
     </div>
     <p>{t('training.exportNote')}</p>
-    <h3>{t('training.saved')}</h3>
-    <p className="hint">{t('training.untick')}</p>
-    {!messages.length && <p>{t('training.empty')} <button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
-    {messages.slice(0, 200).map((m) => <div className="training-row" key={m.id}>
-      <input type="checkbox" aria-label={t('common.useForTraining')} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} />
-      <button type="button" className="training-msg-link" aria-haspopup="dialog" onClick={(e) => onOpenMessage(m.id, e.currentTarget)}>{m.final_text}</button>
-      {m.imported && <button onClick={() => change(m.id)}>{t('common.delete')}</button>}
-      <span className={`status-pill is-${m.status}`}>{t(`status.${m.status}`)}</span>
-    </div>)}
   </>;
+}
+
+// The right-hand panel of the Training Data page.
+export function TrainingSavedPanel({ messages, change, go, onOpenMessage }) {
+  const { t } = usePrefs();
+  return <section className="right-panel saved-panel" aria-label={t('training.saved')}>
+    <div className="saved-panel-head">
+      <h3>{t('training.saved')}</h3>
+      <p className="hint">{t('training.untick')}</p>
+    </div>
+    <div className="saved-panel-scroll">
+      {!messages.length && <p>{t('training.empty')} <button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
+      {messages.slice(0, 200).map((m) => {
+        const status = m.imported ? 'imported' : m.status;
+        return <div className="training-row" key={m.id}>
+          <input type="checkbox" aria-label={t('common.useForTraining')} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} />
+          <button type="button" className="training-msg-link" aria-haspopup="dialog" onClick={(e) => onOpenMessage(m.id, e.currentTarget)}>{m.final_text}</button>
+          <span className={`status-pill is-${status}`}>{t(`status.${status}`)}</span>
+        </div>;
+      })}
+    </div>
+  </section>;
 }

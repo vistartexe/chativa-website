@@ -1,13 +1,14 @@
 'use client';
-import { useState } from 'react';
 import { db } from '../lib/supabase';
 import { approved } from '../lib/wa';
 import { usePrefs } from './PrefsProvider';
+import ResetButton from './ResetButton';
 
-export default function Profiles({ profiles, messages, tones, reload, distill, say, go }) {
+export default function Profiles({ draft, setDraft, profiles, messages, tones, reload, distill, say, go }) {
   const { t } = usePrefs();
-  const [name, setName] = useState('');
-  const [tone, setTone] = useState(tones[0]);
+  const { name, tone } = draft;
+  const setName = (value) => setDraft((d) => ({ ...d, name: value }));
+  const setTone = (value) => setDraft((d) => ({ ...d, tone: value }));
   async function run(query) {
     const { error } = await query;
     if (error) say(error.code === '23505' ? 'profiles.duplicate' : error.message);
@@ -16,8 +17,14 @@ export default function Profiles({ profiles, messages, tones, reload, distill, s
   }
   const table = () => db().from('style_profiles');
   return <>
-    <div className="row">
-      <input aria-label={t('profiles.name')} placeholder={t('profiles.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} />
+    <div className="profile-add-row">
+      <div className="profile-name">
+        <div className="field-head">
+          <label htmlFor="profiles-name">{t('profiles.name')}</label>
+          <ResetButton disabled={!name} onReset={() => setName('')} />
+        </div>
+        <input id="profiles-name" placeholder={t('profiles.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
       <label className="field-label">{t('profiles.tone')}
         <select value={tone} onChange={(e) => setTone(e.target.value)}>{tones.map((o) => <option key={o} value={o}>{t(`opt.${o}`)}</option>)}</select>
       </label>

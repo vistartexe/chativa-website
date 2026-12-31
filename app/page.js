@@ -7,7 +7,9 @@ import PhoneInput from './PhoneInput';
 import Contacts from './Contacts';
 import Settings from './Settings';
 import Profiles from './Profiles';
-import Training from './Training';
+import Training, { TrainingSavedPanel } from './Training';
+import ResetButton from './ResetButton';
+import { groupDrafts, batchItems, formatBatchRecipients, countBatchStatuses } from '../lib/drafts';
 import Direct from './Direct';
 import GatewayStatus from './GatewayStatus';
 import { parseCsv, headerVariables, placeholders, buildCsvTemplate, recipients, fill, MAX_ROWS } from '../lib/batch';
@@ -36,15 +38,6 @@ const format = (t) => t.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)
   const marks = s.startsWith('**') ? 2 : 1;
   return <Tag key={i}>{s.slice(marks, -marks)}</Tag>;
 });
-
-function ResetButton({ onReset, disabled }) {
-  const { t } = usePrefs();
-  const [turns, setTurns] = useState(0);
-  return <button type="button" className="icon-reset-btn" aria-label={t('common.reset')} title={t('common.reset')} disabled={disabled}
-    onClick={() => { setTurns(turns + 1); onReset(); }}>
-    <span key={turns} className={turns ? 'spin' : undefined}><Icon name="reset" /></span>
-  </button>;
-}
 
 function Toggle({ label, on, disabled, onToggle }) {
   return <label className={disabled ? 'toggle-row is-disabled' : 'toggle-row'}>
@@ -75,14 +68,46 @@ function Send({ phone, text, onOpen, direct, extra, say }) {
   </div>;
 }
 
-function DraftModal({ message: m, name, profiles, change, edit, reload, onClose, say }) {
+function BatchStatus({ items }) {
   const { t } = usePrefs();
-  const saved = useRef(m.final_text);
-  // Saved on blur and again on close, because closing with Escape never blurs the field.
-  const commit = () => {
-    if (m.final_text === saved.current) return;
-    saved.current = m.final_text;
-    change(m.id, { final_text: m.final_text });
+  return <span className="batch-status-group">
+    {countBatchStatuses(items).map(({ status, count }) => <b key={status} className={`status-pill is-${status}`}>{`${t(`status.${status}`)}: ${count}`}</b>)}
+  </span>;
+}
+
+// items holds one message, or every message of a batch.
+function DraftModal({ items, names, profiles, changeMany, edit, reload, onClose, say }) {
+  const { t } = usePrefs();
+  const m = items[0];
+  const batch = items.length > 1;
+  const ids = items.map((x) => x.id);
+  // Decided on open: one shared text for the whole batch, or a personal text per recipient.
+  const [uniform] = useState(() => items.every((x) => x.final_text === m.final_text));
+  const [picked, setPicked] = useState(m.id);
+  const current = items.find((x) => x.id === picked) || m;
+  // What is typed lives here, so a reload cannot overwrite it.
+  const [texts, setTexts] = useState({});
+  const textOf = (x) => texts[x.id] ?? x.final_text;
+  const saved = useRef(Object.fromEntries(items.map((x) => [x.id, x.final_text])));
+  const latest = useRef({ ...saved.current });
+  const write = (value) => {
+    const targets = uniform ? ids : [current.id];
+    const patch = Object.fromEntries(targets.map((id) => [id, value]));
+    Object.assign(latest.current, patch);
+    setTexts((s) => ({ ...s, ...patch }));
+    edit(targets, value);
+  };
+  // Saved on blur and again on close, because closing with Escape never blurs the field. Never trimmed.
+  const commit = async () => {
+    const changed = new Map();
+    for (const [id, text] of Object.entries(latest.current)) {
+      if (text !== saved.current[id]) changed.set(text, [...(changed.get(text) || []), id]);
+    }
+    for (const [text, list] of changed) {
+      const before = list.map((id) => saved.current[id]);
+      list.forEach((id) => { saved.current[id] = text; });
+      if (!await changeMany(list, { final_text: text })) list.forEach((id, i) => { saved.current[id] = before[i]; });
+    }
   };
   const close = () => { commit(); onClose(); };
   useEffect(() => {
@@ -90,33 +115,60 @@ function DraftModal({ message: m, name, profiles, change, edit, reload, onClose,
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   });
+  const remove = async () => {
+    if (!confirm(batch ? t('drafts.confirmDeleteBatch', { n: items.length }) : t('drafts.confirmDelete'))) return;
+    if (!await changeMany(ids)) return;
+    say(batch ? ['note.batchDeleted', { n: items.length }] : 'note.deleted');
+    onClose();
+  };
+  const delivery = (x) => <Send say={say} phone={x.phone_e164} text={textOf(x)}
+    extra={<><span className="action-sep" /><button onClick={() => changeMany([x.id], { status: 'sent' })}>{t('common.markSent')}</button></>}
+    direct={{ schedule: true, body: { messageId: x.id, text: textOf(x) }, status: x.status, at: x.scheduled_at, error: x.send_error, onDone: reload }} />;
+  const status = m.imported ? 'imported' : m.status;
   return <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
     <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="draft-title">
       <div className="modal-head">
-        <h3 id="draft-title">{m.imported ? t('training.saved') : formatContact(name, m.phone_e164)}</h3>
-        <b className={`status-pill is-${m.status}`}>{t(`status.${m.status}`)}</b>
+        <div className="modal-title">
+          <h3 id="draft-title">{batch ? t('drafts.batchTitle', { n: items.length }) : m.imported ? t('training.saved') : formatContact(names[m.phone_e164], m.phone_e164)}</h3>
+          {batch ? <BatchStatus items={items} /> : <b className={`status-pill is-${status}`}>{t(`status.${status}`)}</b>}
+        </div>
         <button type="button" className="modal-close" autoFocus aria-label={t('common.close')} title={t('common.close')} onClick={close}>×</button>
       </div>
-      <span className="field-head">{t('common.edit')}</span>
+      <div className="modal-edit-head">
+        <span className="field-head">{t('common.edit')}</span>
+        {!uniform && batch && <label className="field-label">{t('drafts.batchRecipient')}
+          <select value={current.id} onChange={(e) => setPicked(e.target.value)}>
+            {items.map((x, i) => <option key={x.id} value={x.id}>{i + 1}. {formatContact(names[x.phone_e164], x.phone_e164)}</option>)}
+          </select>
+        </label>}
+      </div>
       <div className="compose-edit-wrap">
-        <textarea aria-label={t('drafts.message')} value={m.final_text} onChange={(e) => edit(m.id, e.target.value)} onBlur={commit} />
+        {/* Enter and Shift+Enter both add a line; neither reaches a dialog or button handler. */}
+        <textarea aria-label={t('drafts.message')} value={textOf(current)} onChange={(e) => write(e.target.value)} onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()} />
       </div>
       <span className="field-head">{t('compose.preview')}</span>
-      <div className="bubble"><div className="preview">{format(m.final_text)}</div></div>
-      {!m.imported && <Send say={say} phone={m.phone_e164} text={m.final_text}
-        extra={<><span className="action-sep" /><button onClick={() => change(m.id, { status: 'sent' })}>{t('common.markSent')}</button></>}
-        direct={{ schedule: true, body: { messageId: m.id, text: m.final_text }, status: m.status, at: m.scheduled_at, error: m.send_error, onDone: reload }} />}
+      <div className="bubble"><div className="preview">{format(textOf(current))}</div></div>
+      {!m.imported && (batch ? <div className="batch-recipients-list">
+        {items.map((x, i) => <div className="batch-recipient-block" key={x.id}>
+          <div className="batch-recipient-head">
+            <span className="batch-recipient-name">{i + 1}. {formatContact(names[x.phone_e164], x.phone_e164)}</span>
+            <b className={`status-pill is-${x.status}`}>{t(`status.${x.status}`)}</b>
+          </div>
+          {delivery(x)}
+        </div>)}
+      </div> : delivery(m))}
       <div className="row">
         <label className="field-label">{t('common.styleProfile')}
-          <select aria-label={t('drafts.profileFor')} value={m.style_profile_id || ''} onChange={(e) => change(m.id, { style_profile_id: e.target.value || null })}>
+          <select aria-label={t('drafts.profileFor')} value={m.style_profile_id || ''} onChange={(e) => changeMany(ids, { style_profile_id: e.target.value || null })}>
             <option value="">{t('common.noProfile')}</option>
             {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
-        <label><input type="checkbox" checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} /> {t('common.useForTraining')}</label>
+        <label><input type="checkbox" checked={items.every((x) => x.use_for_training)} onChange={(e) => changeMany(ids, { use_for_training: e.target.checked })} /> {t('common.useForTraining')}</label>
       </div>
       <div className="row modal-danger">
-        <button onClick={async () => { if (confirm(t('drafts.confirmDelete')) && await change(m.id)) onClose(); }}>{t('common.delete')}</button>
+        <button className="btn-danger" onClick={remove}>{t('common.delete')}</button>
       </div>
     </div>
   </div>;
@@ -145,21 +197,33 @@ export default function Dashboard() {
   const [phoneFilter, setPhoneFilter] = useState('all');
   const [profileFilter, setProfileFilter] = useState('all');
   const [sort, setSort] = useState('desc');
-  const [activeDraftId, setActiveDraftId] = useState(null);
+  // { type: 'single', id, source } or { type: 'batch', batchId, source }
+  const [activeModal, setActiveModal] = useState(null);
+  const activeModalRef = useRef(null);
+  activeModalRef.current = activeModal;
   const opener = useRef(null);
-  useEffect(() => { if (!activeDraftId) opener.current?.focus(); }, [activeDraftId]);
+  useEffect(() => { if (!activeModal) opener.current?.focus(); }, [activeModal]);
+  // Typed input on these pages lives here so it survives switching tabs.
+  const [contactsDraft, setContactsDraft] = useState({ form: { display_name: '', phone_e164: '', tags: '', notes: '' }, picked: '' });
+  const [profilesDraft, setProfilesDraft] = useState({ name: '', tone: choices.tone[0] });
+  const [trainingDraft, setTrainingDraft] = useState({ raw: '', me: '', hide: '', profile: '', fileName: '', file: null, busy: false });
   const [toast, setToast] = useState(null);
-  const [logs, setLogs] = useState([]);
+  const [logsByPage, setLogsByPage] = useState({ Compose: [], Drafts: [] });
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
   const seq = useRef(0);
-  const log = (msg, level) => {
+  // Only Compose and Drafts keep logs; messages from other pages just show as a toast.
+  const log = (msg, level, page = tab) => {
     const id = ++seq.current;
-    setLogs((l) => [{ id, time: Date.now(), level, msg }, ...l].slice(0, 200));
+    if (page === 'Compose' || page === 'Drafts') {
+      setLogsByPage((all) => ({ ...all, [page]: [{ id, time: Date.now(), level, msg }, ...all[page]].slice(0, 200) }));
+    }
     return id;
   };
-  const setNote = (msg) => {
+  const setNote = (msg, page = tab) => {
     if (!msg) return setToast(null);
     const level = / |noServer|bad|invalid|fail|need|duplicate|blocked|wait|already|nothing/i.test([].concat(msg)[0]) ? 'error' : 'success';
-    setToast({ id: log(msg, level), msg, level });
+    setToast({ id: log(msg, level, page), msg, level });
   };
   useEffect(() => {
     if (!toast?.id) return;
@@ -212,7 +276,8 @@ export default function Dashboard() {
   const landed = useRef(false);
   useEffect(() => {
     const refresh = () => {
-      if (!document.hidden && document.activeElement?.tagName !== 'TEXTAREA') load();
+      // Not while the pop-up is open, so a poll cannot undo an edit in progress.
+      if (!document.hidden && !activeModalRef.current && document.activeElement?.tagName !== 'TEXTAREA') load();
     };
     const timer = setInterval(refresh, 30000);
     document.addEventListener('visibilitychange', refresh);
@@ -240,23 +305,24 @@ export default function Dashboard() {
   const field = (k, label) => ({ id: `compose-${k}`, value: form[k], 'aria-label': label, onChange: (e) => { started.current ||= Date.now(); setForm({ ...form, [k]: e.target.value }); } });
 
   async function load() {
-    const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, created_at, opened_at, sent_at, compose_duration_ms, scheduled_at, wa_message_id, send_error').order('created_at', { ascending: false });
-    if (error) setNote(error.message); else {
+    const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, created_at, opened_at, sent_at, compose_duration_ms, scheduled_at, wa_message_id, send_error, batch_id, batch_pos').order('created_at', { ascending: false });
+    if (error) setNote(error.message, tabRef.current); else {
       setRows(data);
       if (!landed.current) { landed.current = true; if (!data.length) setTab('Guide'); }
     }
   }
 
   async function generate() {
-    warnings.forEach((w) => log(w, 'error'));
+    warnings.forEach((w) => log(w, 'error', 'Compose'));
     setOptions([]); setEditedOptions([]); setActiveIdx(0); made.current = {};
     setBusy(true); setNote('');
+    const note = (msg) => setNote(msg, 'Compose');
     try {
       const r = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, tone, numbers: undefined, phone: !tableActive && phones.length === 1 ? phones[0] : null, variables: variables.length ? variables : undefined }) });
       const d = await r.json();
-      if (!r.ok) return setNote(d.error);
+      if (!r.ok) return note(d.error);
       setOptions(d.options); setEditedOptions(d.options);
-    } catch { setNote('common.noServer'); }
+    } catch { note('common.noServer'); }
     finally { setBusy(false); }
   }
   const updateActiveText = (value) => setEditedOptions((prev) => prev.map((item, i) => (i === activeIdx ? value : item)));
@@ -290,39 +356,49 @@ export default function Dashboard() {
   }
 
   async function save() {
-    warnings.forEach((w) => log(w, 'error'));
+    warnings.forEach((w) => log(w, 'error', 'Compose'));
     // A message already saved from here is not added again.
     const fresh = targets.filter((x) => !made.current[x.phone + x.text]);
-    if (!fresh.length) return setNote('note.already');
+    if (!fresh.length) return setNote('note.already', 'Compose');
     setSaving(true);
-    const { data, error } = await db().from('messages').insert(fresh.map((x) => ({
+    const batchId = fresh.length > 1 ? crypto.randomUUID() : null;
+    const { data, error } = await db().from('messages').insert(fresh.map((x, i) => ({
+      batch_id: batchId, batch_pos: batchId ? i : null,
       phone_e164: x.phone, prompt_input: form.prompt, incoming_context: form.incoming,
       generated_text: x.generated, final_text: x.text, status: 'draft', use_for_training: train, style_profile_id: form.profile || null,
       compose_duration_ms: started.current ? Math.min(Date.now() - started.current, 2000000000) : null }))).select('id, phone_e164, final_text');
     data?.forEach((m) => { made.current[m.phone_e164 + m.final_text] = m.id; });
     if (!error) started.current = 0;
     setSaving(false);
-    setNote(error ? error.message : fresh.length === 1 ? 'note.draftSaved' : ['note.draftsSaved', { n: fresh.length }]);
+    setNote(error ? error.message : fresh.length === 1 ? 'note.draftSaved' : ['note.draftsSaved', { n: fresh.length }], 'Compose');
     load();
   }
-  async function change(id, patch) {
+  // Updates the rows, or deletes them when there is no patch.
+  async function changeMany(ids, patch) {
     const q = db().from('messages');
-    const { error } = await (patch ? q.update(patch) : q.delete()).eq('id', id);
+    const { error } = await (patch ? q.update(patch) : q.delete()).in('id', ids);
     if (error) setNote(error.message);
     load();
     return !error;
   }
-  const editRow = (id, final_text) => setRows((list) => list.map((r) => r.id === id ? { ...r, final_text } : r));
+  const change = (id, patch) => changeMany([id], patch);
+  const editRows = (ids, final_text) => setRows((list) => list.map((r) => ids.includes(r.id) ? { ...r, final_text } : r));
   const own = rows.filter((m) => !m.imported);
   const numbers = [...new Set(own.map((m) => m.phone_e164))];
   // A filter whose number or profile has since gone falls back to All.
   const byPhone = numbers.includes(phoneFilter) ? phoneFilter : 'all';
   const byProfile = profiles.some((p) => p.id === profileFilter) ? profileFilter : 'all';
-  const shown = own.filter((m) => (filter === 'all' || m.status === filter)
-    && (byPhone === 'all' || m.phone_e164 === byPhone)
-    && (byProfile === 'all' || m.style_profile_id === byProfile));
-  const activeDraft = rows.find((m) => m.id === activeDraftId);
-
+  // A batch shows if at least one of its messages matches each filter.
+  const shown = groupDrafts(own).filter((g) => (filter === 'all' || g.items.some((m) => m.status === filter))
+    && (byPhone === 'all' || g.items.some((m) => m.phone_e164 === byPhone))
+    && (byProfile === 'all' || g.items.some((m) => m.style_profile_id === byProfile)));
+  const modalItems = !activeModal ? []
+    : activeModal.type === 'batch' ? batchItems(rows, activeModal.batchId)
+    : rows.filter((m) => m.id === activeModal.id);
+  // Never leave the page locked behind a pop-up whose messages are gone.
+  useEffect(() => { if (activeModal && !modalItems.length) setActiveModal(null); }, [activeModal, modalItems.length]);
+  const hasRightPanel = tab === 'Compose' || tab === 'Drafts' || tab === 'Training Data';
+  const pageLogs = logsByPage[tab] || [];
   const list = (v) => v.map((x) => `{{${x}}}`).join(', ');
   const warnings = [
     !tableActive && bad.length > 0 && t('compose.badNumbers', { list: bad.join(', ') }),
@@ -339,7 +415,7 @@ export default function Dashboard() {
 
   return <>
     <div role="status" aria-live="polite">{toast && <div key={toast.id} className={`toast is-${toast.level}${toast.exiting ? ' is-exiting' : ''}`}>{t(...[].concat(toast.msg))}</div>}</div>
-    <div className="shell" inert={!!activeDraft}>
+    <div className="shell" inert={modalItems.length > 0}>
       <aside id="sidebar">
         <div className="side-head">
           <div className="brand">
@@ -369,6 +445,7 @@ export default function Dashboard() {
           </button>
         </nav>
       </aside>
+    <div className={`page-content${hasRightPanel ? ' has-right-panel' : ''}`}>
     <main tabIndex={-1} className={tab === 'Compose' || tab === 'Drafts' ? 'is-compose' : undefined}>
       <PageHeader key={tab} page={tab} />
       {tab === 'Compose' ? <>
@@ -482,32 +559,35 @@ export default function Dashboard() {
         </div>
         {!own.length ? <p>{t('drafts.empty')} <button className="inline-action" onClick={() => setTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>
           : !shown.length && <p>{t('drafts.noMatch')}</p>}
-        {ordered.map((m, i) => <Fragment key={m.id}>
-          {(!i || day(ordered[i - 1]) !== day(m)) && <div className="drafts-date-divider">{day(m)}</div>}
+        {ordered.map((g, i) => <Fragment key={g.key}>
+          {(!i || day(ordered[i - 1]) !== day(g)) && <div className="drafts-date-divider">{day(g)}</div>}
           <button type="button" className="bubble draft-clickable" aria-haspopup="dialog"
-          onClick={(e) => { opener.current = e.currentTarget; setActiveDraftId(m.id); }}>
-          <span className="bubble-time">{t('drafts.madeOn', { time: formatTime(m.created_at, lang) })}</span>
-          <span className="preview">{format(m.final_text)}</span>
+          onClick={(e) => { opener.current = e.currentTarget; setActiveModal(g.isBatch ? { type: 'batch', batchId: g.batchId, source: 'Drafts' } : { type: 'single', id: g.items[0].id, source: 'Drafts' }); }}>
+          <span className="bubble-time">{t('drafts.madeOn', { time: formatTime(g.created_at, lang) })}</span>
+          <span className="preview">{format(g.items[0].final_text)}</span>
           <span className="draft-meta">
-            <span>{formatContact(names[m.phone_e164], m.phone_e164)}</span>
-            <b className={`status-pill is-${m.status}`}>{t(`status.${m.status}`)}</b>
+            <span>{g.isBatch ? formatBatchRecipients(g.items, names, t) : formatContact(names[g.items[0].phone_e164], g.items[0].phone_e164)}</span>
+            {g.isBatch ? <BatchStatus items={g.items} /> : <b className={`status-pill is-${g.items[0].status}`}>{t(`status.${g.items[0].status}`)}</b>}
           </span>
         </button>
         </Fragment>)}
-      </> : tab === 'Contacts' ? <Contacts contacts={contacts} country={prefs.country} reload={loadContacts} say={setNote} go={setTab} />
+      </> : tab === 'Contacts' ? <Contacts draft={contactsDraft} setDraft={setContactsDraft} contacts={contacts} country={prefs.country} reload={loadContacts} say={setNote} go={setTab} />
       : tab === 'Settings' ? <Settings key={JSON.stringify(prefs)} values={prefs} choices={choices} onSaved={apply} say={setNote} />
-      : tab === 'Style Profiles' ? <Profiles profiles={profiles} messages={rows} tones={choices.tone} go={setTab} reload={loadProfiles} distill={distill} say={setNote} />
-      : tab === 'Training Data' ? <Training onOpenMessage={(id, el) => { opener.current = el; setActiveDraftId(id); }} go={setTab} messages={rows} profiles={profiles} change={change} reload={load} say={setNote} />
+      : tab === 'Style Profiles' ? <Profiles draft={profilesDraft} setDraft={setProfilesDraft} profiles={profiles} messages={rows} tones={choices.tone} go={setTab} reload={loadProfiles} distill={distill} say={setNote} />
+      : tab === 'Training Data' ? <Training draft={trainingDraft} setDraft={setTrainingDraft} messages={rows} profiles={profiles} reload={load} say={setNote} />
       : tab === 'Guide' ? <Guide go={setTab} />
       : <Overview messages={rows} go={setTab} />}
     </main>
-    <details className="logs-panel" open>
+    {(tab === 'Compose' || tab === 'Drafts') && <details className="right-panel logs-panel" open>
       <summary>{t('logs.title')}</summary>
-      {!logs.length && <p>{t('logs.empty')}</p>}
-      <ol>{logs.map((x) => <li key={x.id} className={`is-${x.level}`}><time>{formatTime(x.time, lang)}</time>{t(...[].concat(x.msg))}</li>)}</ol>
-    </details>
+      {!pageLogs.length && <p>{t('logs.empty')}</p>}
+      <ol>{pageLogs.map((x) => <li key={x.id} className={`is-${x.level}`}><time>{formatTime(x.time, lang)}</time>{t(...[].concat(x.msg))}</li>)}</ol>
+    </details>}
+    {tab === 'Training Data' && <TrainingSavedPanel messages={rows} change={change} go={setTab}
+      onOpenMessage={(id, el) => { opener.current = el; setActiveModal({ type: 'single', id, source: 'Training Data' }); }} />}
     </div>
-    {activeDraft && <DraftModal key={activeDraft.id} message={activeDraft} name={names[activeDraft.phone_e164]} profiles={profiles}
-      say={setNote} change={change} edit={editRow} reload={load} onClose={() => setActiveDraftId(null)} />}
+    </div>
+    {modalItems.length > 0 && <DraftModal key={activeModal.batchId || activeModal.id} items={modalItems} names={names} profiles={profiles}
+      say={(msg) => setNote(msg, activeModal.source)} changeMany={changeMany} edit={editRows} reload={load} onClose={() => setActiveModal(null)} />}
   </>;
 }

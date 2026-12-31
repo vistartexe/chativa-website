@@ -108,7 +108,9 @@ chativa/
 │   ├── step3.sql                         # Langkah 3: tabel style_profiles dan relasinya
 │   ├── step4.sql                         # Langkah 4: kolom imported pada messages
 │   ├── step5.sql                         # Langkah 5: ekstensi pgvector, embedding 768-dim, RPC match_messages
-│   └── step6.sql                         # Langkah 6: scheduled_at, wa_message_id, send_error, indeks jadwal
+│   ├── step6.sql                         # Langkah 6: scheduled_at, wa_message_id, send_error, indeks jadwal
+│   ├── step7.sql                         # Langkah 7: status disederhanakan jadi draft, scheduled, sent
+│   └── step8.sql                         # Langkah 8: batch_id dan batch_pos untuk draf banyak penerima
 ├── .env.example                          # Template variabel lingkungan
 ├── .gitignore                            # Mengabaikan node_modules, .next, dan .env* (kecuali .env.example)
 ├── package.json                          # Skrip dan dependensi proyek
@@ -188,6 +190,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    4. `supabase/step4.sql` — menambahkan kolom boolean `imported` untuk impor chat.
    5. `supabase/step5.sql` — mengaktifkan ekstensi `vector` (`pgvector`), menambahkan kolom `embedding vector(768)`, reset embedding saat diedit, serta fungsi RPC `match_messages`.
    6. `supabase/step6.sql` — *(wajib untuk kirim langsung & terjadwal)* menambahkan `scheduled_at`, `wa_message_id`, `send_error`, memperluas status (`scheduled`, `failed`), dan indeks parsial jadwal.
+   7. `supabase/step7.sql` — menyederhanakan status menjadi `draft`, `scheduled`, dan `sent`.
+   8. `supabase/step8.sql` — *(wajib sebelum men-deploy versi ini)* menambahkan `batch_id` dan `batch_pos` agar penyimpanan banyak penerima tampil sebagai satu batch.
 
 2. **Atur autentikasi khusus undangan:**
    - Buka **Authentication → Sign In / Providers** (atau **Authentication → Settings**) dan matikan (*OFF*) opsi *"Allow new users to sign up"*.
