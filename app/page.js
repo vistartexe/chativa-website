@@ -449,7 +449,7 @@ export default function Dashboard() {
         </nav>
       </aside>
     <div key={tab} className={`page-content${hasRightPanel ? ' has-right-panel' : ''}`}>
-    <main tabIndex={-1} className={tab === 'Compose' || tab === 'Drafts' ? 'is-compose' : undefined}>
+    <main tabIndex={-1} className={tab === 'Compose' || tab === 'Drafts' ? 'is-compose' : tab === 'Style Profiles' ? 'is-profiles' : undefined}>
       <PageHeader key={tab} page={tab} />
       {tab === 'Compose' ? <>
         <div className="compose-switches">
@@ -500,7 +500,7 @@ export default function Dashboard() {
           {['tone', 'language', 'length', 'emoji'].map((k) => {
             const locked = k === 'tone' && !!profile;
             return <label className={locked ? 'compose-control field-disabled' : 'compose-control'} key={k}>{t(`choice.${k}`)}
-              <select {...field(k, t(`choice.${k}`))} value={k === 'tone' ? tone : form[k]} disabled={locked}>{choices[k].map((o) => <option key={o} value={o}>{t(`opt.${o}`)}</option>)}</select>
+              <select {...field(k, t(`choice.${k}`))} value={k === 'tone' ? tone : form[k]} disabled={locked}>{choices[k].map((o) => <option key={o} value={o}>{t(k === 'language' ? `settings.languageOption.${o}` : `opt.${o}`)}</option>)}</select>
             </label>;
           })}
         </div>

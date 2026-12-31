@@ -59,7 +59,7 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .theme-switch button{flex:1;justify-content:center;transition:color .18s ease}
 .theme-switch button[aria-pressed="true"]{background:transparent;color:var(--on-go)}
 .theme-switch button:not(:disabled):hover{transform:none;box-shadow:none;filter:none}
-.lang-select,.field-label{display:inline-flex;align-items:center;gap:8px}
+.field-label{display:inline-flex;align-items:center;gap:8px}
 
 /* Dial code dropdown joined to a phone input */
 .phone-input{display:flex;margin:16px 0}
@@ -316,6 +316,10 @@ aside nav>.nav-group-label:first-child{margin-top:6px}
 /* Contacts, Style Profiles, Training Data: titled fields */
 .profile-add-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin:10px 0}
 .profile-name{flex:1 1 240px;min-width:0}
+.page-content main.is-profiles .page-head{margin-bottom:4px}
+.page-content main.is-profiles .profile-add-row{margin-top:0}
+.settings-appearance h3{margin-bottom:4px}
+.settings-appearance h3+.row{margin-top:0}
 .status-pill.is-imported{color:#7c3aed}
 [data-theme="dark"] .status-pill.is-imported{color:#c084fc}
 
