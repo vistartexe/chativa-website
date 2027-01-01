@@ -43,8 +43,8 @@ export default function Login() {
         </div></div>
       </div>
       <form onSubmit={signIn}>
-        <p><input name="email" type="email" autoComplete="email" placeholder={t('login.email')} aria-label={t('login.email')} required /></p>
-        <p><input name="password" type="password" autoComplete="current-password" placeholder={t('login.password')} aria-label={t('login.password')} required /></p>
+        <p><label className="field-label">{t('login.email')} <span className="req-star" aria-hidden="true">*</span><input name="email" type="email" autoComplete="email" placeholder={t('login.email')} aria-label={t('login.email')} required /></label></p>
+        <p><label className="field-label">{t('login.password')} <span className="req-star" aria-hidden="true">*</span><input name="password" type="password" autoComplete="current-password" placeholder={t('login.password')} aria-label={t('login.password')} required /></label></p>
         <button className="submit" disabled={busy}>{t(busy ? 'login.signingIn' : 'login.signIn')}</button>
         <p role="alert">{message}</p>
       </form>

@@ -49,3 +49,7 @@ export function ToneIcon({ tone }) {
   const Svg = toneIcons[tone];
   return <Svg />;
 }
+
+export function InfoTip({ text }) {
+  return <span className="info-tip" tabIndex={0} role="note" aria-label={text}><InfoCircleIcon /><span className="info-tip-pop" aria-hidden="true">{text}</span></span>;
+}

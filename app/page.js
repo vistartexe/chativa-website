@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { db } from '../lib/supabase';
-import { waLink, isLong, approved, formatContact, getPhoneFormatExamples, collectPhones } from '../lib/wa';
+import { waLink, isLong, approved, formatContact, getPhoneFormatExamples, collectPhones, detectCountryFromE164 } from '../lib/wa';
 import PhoneInput from './PhoneInput';
 import Contacts from './Contacts';
 import Settings from './Settings';
@@ -160,9 +160,10 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
         </label>}
       </div>
       {lock && <p className="alert tone-warning" id="edit-lock"><InfoCircleIcon /><span>{t(lock)}</span></p>}
+      <div className="field-label">{t('drafts.message')} <span className="req-star" aria-hidden="true">*</span></div>
       <div className={lock ? 'compose-edit-wrap is-locked' : 'compose-edit-wrap'}>
         {/* Enter and Shift+Enter both add a line; neither reaches a dialog or button handler. */}
-        <textarea aria-label={t('drafts.message')} aria-describedby={lock ? 'edit-lock' : undefined} disabled={!!lock}
+        <textarea aria-required="true" aria-label={t('drafts.message')} aria-describedby={lock ? 'edit-lock' : undefined} disabled={!!lock}
           value={textOf(current)} onChange={(e) => write(e.target.value)} onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()} />
       </div>
@@ -258,7 +259,7 @@ export default function Dashboard() {
   const [profilesDraft, setProfilesDraft] = useState({ name: '', tone: choices.tone[0] });
   const [trainingDraft, setTrainingDraft] = useState({ raw: '', me: '', profile: '', fileName: '', file: null, busy: false });
   const [toasts, setToasts] = useState([]);
-  const [logsByPage, setLogsByPage] = useState({ Compose: [], Drafts: [] });
+  const [logsByPage, setLogsByPage] = useState({ Compose: [], Drafts: [], Contacts: [], 'Style Profiles': [] });
   const tabRef = useRef(tab);
   tabRef.current = tab;
   const seq = useRef(0);
@@ -266,7 +267,7 @@ export default function Dashboard() {
   const say = (input, page = tabRef.current) => {
     if (!input) return;
     const entry = { ...notice(input), id: ++seq.current, time: Date.now() };
-    if (page === 'Compose' || page === 'Drafts') setLogsByPage((all) => ({ ...all, [page]: [entry, ...all[page]].slice(0, 200) }));
+    if (['Compose', 'Drafts', 'Contacts', 'Style Profiles'].includes(page)) setLogsByPage((all) => ({ ...all, [page]: [entry, ...all[page]].slice(0, 200) }));
     setToasts((list) => [...list, entry].slice(-3));
     return entry;
   };
@@ -280,7 +281,7 @@ export default function Dashboard() {
   const [prefs, setPrefs] = useState({ country: 'ID', tone: 'Friendly', language: 'Indonesian', length: 'Short', emoji: 'A few' });
   const [phoneRows, setPhoneRows] = useState([{ id: 'phone-row-1', country: prefs.country, value: '' }]);
   // A new default country applies to the rows nothing has been typed in.
-  useEffect(() => setPhoneRows((list) => list.map((r) => r.value ? r : { ...r, country: prefs.country })), [prefs.country]);
+  useEffect(() => setPhoneRows((list) => list.map((r) => r.value || r.selected?.length ? r : { ...r, country: prefs.country })), [prefs.country]);
   const setPhoneRow = (id, patch) => setPhoneRows((list) => list.map((r) => r.id === id ? { ...r, ...patch } : r));
   const addPhoneRow = () => setPhoneRows((list) => [...list, { id: crypto.randomUUID(), country: prefs.country, value: '' }]);
   const removePhoneRow = (id) => setPhoneRows((list) => list.filter((r) => r.id !== id));
@@ -310,7 +311,7 @@ export default function Dashboard() {
     try {
       const r = await fetch('/api/distill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
       const d = await r.json();
-      say(r.ok ? 'profiles.rewritten' : d.error);
+      say(r.ok ? ['profiles.rewritten', { name: profiles.find((x) => x.id === id)?.name }] : d.error, 'Style Profiles');
       if (r.ok) loadProfiles();
     } catch { say('common.noServer'); }
   }
@@ -483,7 +484,8 @@ export default function Dashboard() {
   // Never leave the page locked behind a pop-up whose messages are gone.
   useEffect(() => { if (activeModal && !modalItems.length) setActiveModal(null); }, [activeModal, modalItems.length]);
   const modalBatch = modalItems[0]?.batch_id;
-  const hasRightPanel = tab === 'Compose' || tab === 'Drafts' || tab === 'Training Data';
+  const hasLogs = ['Compose', 'Drafts', 'Contacts', 'Style Profiles'].includes(tab);
+  const hasRightPanel = hasLogs || tab === 'Training Data';
   const pageLogs = logsByPage[tab] || [];
   const list = (v) => v.map((x) => `{{${x}}}`).join(', ');
   const warn = (field, text) => ({ tone: 'warning', field, text });
@@ -538,7 +540,7 @@ export default function Dashboard() {
         </nav>
       </aside>
     <div key={tab} className={`page-content${hasRightPanel ? ' has-right-panel' : ''}`}>
-    <main tabIndex={-1} className={tab === 'Compose' || tab === 'Drafts' ? 'is-compose' : tab === 'Style Profiles' ? 'is-profiles' : undefined}>
+    <main tabIndex={-1} className={[hasLogs && 'is-compose', tab === 'Style Profiles' && 'is-profiles'].filter(Boolean).join(' ') || undefined}>
       <PageHeader key={tab} page={tab} />
       {tab === 'Compose' ? <>
         <div className="compose-switches">
@@ -560,12 +562,17 @@ export default function Dashboard() {
         <div className="phone-rows-stack">
           {phoneRows.map((row, i) => <div className="phone-row" key={row.id}>
             <div className="field-head">
-              <label htmlFor={`compose-numbers-${row.id}`}>{t('compose.numbersLabel')}{i > 0 && ` #${i + 1}`}</label>
+              <label htmlFor={`compose-numbers-${row.id}`}>{t('compose.numbersLabel')}{i > 0 && ` #${i + 1}`} {i === 0 && !tableActive && <span className="req-star" aria-hidden="true">*</span>}</label>
               {i === 0
-                ? <ResetButton disabled={!row.value} onReset={() => setPhoneRow(row.id, { value: '' })} />
+                ? <ResetButton disabled={!row.value && !row.selected?.length} onReset={() => setPhoneRow(row.id, { value: '', selected: [] })} />
                 : <button type="button" className="phone-row-remove" onClick={() => removePhoneRow(row.id)}>× {t('compose.removePhones')}</button>}
             </div>
             <PhoneInput id={`compose-numbers-${row.id}`} country={row.country} onCountryChange={(country) => setPhoneRow(row.id, { country })}
+              contacts={contacts} selected={row.selected}
+              locked={!!row.locked && !!(row.selected?.length || row.value.trim())}
+              onPick={(c) => { started.current ||= Date.now(); setPhoneRow(row.id, { selected: [...(row.selected || []), c], locked: true,
+                ...(!row.selected?.length && { country: detectCountryFromE164(c.phone_e164) || row.country }) }); }}
+              onRemove={(phone) => setPhoneRow(row.id, { selected: row.selected.filter((c) => c.phone_e164 !== phone) })}
               disabled={tableActive} placeholder={t('compose.numbers')} aria-label={`${t('compose.numbers')}${i > 0 ? ` #${i + 1}` : ''}`}
               value={row.value} onChange={(e) => { started.current ||= Date.now(); setPhoneRow(row.id, { value: e.target.value }); }} />
             <p className="hint">{tableActive ? t('compose.csvWins') : t('compose.numbersHint', getPhoneFormatExamples(row.country))}</p>
@@ -573,10 +580,10 @@ export default function Dashboard() {
           <button type="button" className="btn-secondary add-phones" disabled={tableActive} onClick={addPhoneRow}>+ {t('compose.addPhones')}</button>
         </div>
         <div className="field-head">
-          <label htmlFor="compose-prompt">{t('common.goal')}</label>
+          <label htmlFor="compose-prompt">{t('common.goal')} <span className="req-star" aria-hidden="true">*</span></label>
           <ResetButton disabled={!form.prompt} onReset={() => setField('prompt', '')} />
         </div>
-        <p><textarea rows="3" {...field('prompt', t('common.goal'))} /></p>
+        <p><textarea rows="3" aria-required="true" {...field('prompt', t('common.goal'))} /></p>
         {useVariables && <>
           <div className="field-head">
             <label htmlFor="compose-variables">{t('compose.variables')}</label>
@@ -618,11 +625,11 @@ export default function Dashboard() {
           </div>
           <div className="compose-compare-grid">
             <div className="compose-compare-label">
-              <span>{t('common.edit')}</span>
+              <span>{t('common.edit')} <span className="req-star" aria-hidden="true">*</span></span>
               <ResetButton disabled={text === original} onReset={resetActiveOption} />
             </div>
             <div className="compose-edit-wrap">
-              <textarea aria-label={t('compose.message')} value={text} onChange={(e) => updateActiveText(e.target.value)} />
+              <textarea aria-required="true" aria-label={t('compose.message')} value={text} onChange={(e) => updateActiveText(e.target.value)} />
             </div>
             <span className="compose-compare-label">{t('compose.preview')}</span>
             <div className="bubble"><div className="preview">{format(text)}</div></div>
@@ -678,7 +685,7 @@ export default function Dashboard() {
       : tab === 'Guide' ? <Guide go={navigateToTab} />
       : <Overview messages={rows} go={navigateToTab} />}
     </main>
-    {(tab === 'Compose' || tab === 'Drafts') && <details className="right-panel logs-panel" open>
+    {hasLogs && <details className="right-panel logs-panel" open>
       <summary>{t('logs.title')}</summary>
       <p className="hint">{t('logs.description')}</p>
       {!pageLogs.length && <p>{t('logs.empty')}</p>}

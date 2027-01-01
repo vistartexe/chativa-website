@@ -4,6 +4,8 @@ import { db } from '../lib/supabase';
 import { approved, mask } from '../lib/wa';
 import { parseChat, anonymize, buildTrainingTemplate } from '../lib/chat';
 import { usePrefs } from './PrefsProvider';
+import { InfoTip } from './Icons';
+import { shortId } from '../lib/notice';
 import ResetButton from './ResetButton';
 
 export default function Training({ draft, setDraft, messages, profiles, reload, say }) {
@@ -73,10 +75,10 @@ export default function Training({ draft, setDraft, messages, profiles, reload, 
     </div>
     <div className="compose-or-divider"><span>{t('common.or')}</span></div>
     <div className="field-head">
-      <label htmlFor="training-raw">{t('training.text')}</label>
+      <label htmlFor="training-raw">{t('training.text')} {!fileName && <span className="req-star" aria-hidden="true">*</span>}</label>
       <ResetButton disabled={!raw} onReset={() => set({ raw: '', me: '' })} />
     </div>
-    <p><textarea id="training-raw" rows="5" placeholder={t('training.textPlaceholder')} value={raw} onChange={(e) => set({ raw: e.target.value })} /></p>
+    <p><textarea id="training-raw" aria-required={!fileName} rows="5" placeholder={t('training.textPlaceholder')} value={raw} onChange={(e) => set({ raw: e.target.value })} /></p>
     {senders.length > 0 && <p><label className="field-label">{t('training.yourName')}
       <select value={me} onChange={(e) => set({ me: e.target.value })}>
         <option value="">{t('training.whichName')}</option>{senders.map((s) => <option key={s}>{s}</option>)}
@@ -94,7 +96,7 @@ export default function Training({ draft, setDraft, messages, profiles, reload, 
     </>}
     <div className="row">
       <button disabled={busy || !clean.length || !profile} onClick={add}>{t('training.import')}</button>
-      <button onClick={download}>{t('training.export')}</button>
+      <span className="has-tip"><button onClick={download}>{t('training.export')}</button> <InfoTip text={t('training.exportInfo')} /></span>
     </div>
     <p>{t('training.exportNote')}</p>
   </>;
@@ -114,6 +116,7 @@ export function TrainingSavedPanel({ messages, change, go, onOpenMessage }) {
           return <div className="training-row" key={m.id}>
             <input type="checkbox" aria-label={t('common.useForTraining')} checked={m.use_for_training} onChange={(e) => change(m.id, { use_for_training: e.target.checked })} />
             <button type="button" className="training-msg-link" aria-haspopup="dialog" onClick={(e) => onOpenMessage(m.id, e.currentTarget)}>{m.final_text}</button>
+            <span className="message-id training-msg-id">#{shortId(m.id)}</span>
             <span className={`status-pill is-${status}`}>{t(`status.${status}`)}</span>
           </div>;
         })}
