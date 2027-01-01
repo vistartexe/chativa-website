@@ -96,9 +96,9 @@ export default function Training({ draft, setDraft, messages, profiles, reload, 
     </>}
     <div className="row">
       <button disabled={busy || !clean.length || !profile} onClick={add}>{t('training.import')}</button>
-      <span className="has-tip"><button onClick={download}>{t('training.export')}</button> <InfoTip text={t('training.exportInfo')} /></span>
+      <span className="has-tip"><button onClick={download}>{t('training.export')}</button></span>
     </div>
-    <p>{t('training.exportNote')}</p>
+    <p className="has-tip">{t('training.exportNote')} <InfoTip text={t('training.exportInfo')} /></p>
   </>;
 }
 

@@ -1,7 +1,10 @@
 'use client';
-import { formatContact, getPhoneFormatExamples, detectCountryFromE164 } from '../lib/wa';
+import { isCountryLocked, formatContact, getPhoneFormatExamples, detectCountryFromE164 } from '../lib/wa';
 import { db } from '../lib/supabase';
 import { normalize } from '../lib/wa';
+import { useState } from 'react';
+import { ToneIcon } from './Icons';
+import { notice, noticeText } from '../lib/notice';
 import PhoneInput from './PhoneInput';
 import ResetButton from './ResetButton';
 import { usePrefs } from './PrefsProvider';
@@ -10,10 +13,13 @@ const empty = { display_name: '', phone_e164: '', tags: '', notes: '' };
 export default function Contacts({ draft, setDraft, contacts, country, reload, say, go, onShowMessages }) {
   const { t } = usePrefs();
   const { form, picked } = draft;
-  const set = (patch) => setDraft((d) => ({ ...d, form: { ...d.form, ...patch } }));
+  const [err, setErr] = useState(null);
+  const fail = (key, msg) => { const input = { text: msg, field: key === 'phone_e164' ? 'field.phone' : undefined }; setErr({ key, ...notice(input) }); say(input); };
+  const under = (key) => err?.key === key && <p className={`alert tone-${err.tone}`} role="alert"><ToneIcon tone={err.tone} /><span>{noticeText(t, err)}</span></p>;
+  const set = (patch) => setErr(null) || setDraft((d) => ({ ...d, form: { ...d.form, ...patch } }));
   const setPicked = (value) => setDraft((d) => ({ ...d, picked: value }));
   const dial = picked || country;
-  const reset = () => setDraft({ form: empty, picked: '' });
+  const reset = () => setErr(null) || setDraft({ form: empty, picked: '' });
   // Saved numbers already carry their country code, so show it with + and match the dropdown to it.
   const edit = (c) => setDraft({
     form: { ...c, phone_e164: `+${c.phone_e164}`, tags: c.tags.join(', ') },
@@ -26,17 +32,20 @@ export default function Contacts({ draft, setDraft, contacts, country, reload, s
   const field = (k, id, label) => <>
     {head(k, id, label)}
     <p><input id={id} placeholder={label} value={form[k] || ''} onChange={(e) => set({ [k]: e.target.value })} /></p>
+    {under(k)}
   </>;
   async function save() {
     const phone = normalize(form.phone_e164.trim(), dial);
     if (!phone) {
       const value = form.phone_e164.trim();
-      return say({ text: value ? ['contacts.badPhone', { value }] : 'compose.needNumber', field: 'field.phone' });
+      return fail('phone_e164', value ? ['contacts.badPhone', { value }] : 'compose.needNumber');
     }
+    const name = (form.display_name || '').trim().toLowerCase();
+    if (name && contacts.some((c) => c.id !== form.id && c.display_name?.trim().toLowerCase() === name)) return fail('display_name', 'contacts.errDuplicateName');
     const row = { display_name: form.display_name, phone_e164: phone, notes: form.notes, tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean) };
     const q = db().from('contacts');
     const { error } = await (form.id ? q.update(row).eq('id', form.id) : q.insert(row));
-    if (error) return say(error.code === '23505' ? 'contacts.duplicate' : error.message);
+    if (error) return fail(error.code === '23505' ? 'phone_e164' : 'notes', error.code === '23505' ? 'contacts.duplicate' : error.message);
     reset(); say([form.id ? 'contacts.edited' : 'contacts.added', { who: formatContact(row.display_name, phone) }]); reload();
   }
   async function remove({ id, display_name, phone_e164 }) {
@@ -53,7 +62,8 @@ export default function Contacts({ draft, setDraft, contacts, country, reload, s
     {field('display_name', 'contacts-name', t('contacts.name'))}
     {head('phone_e164', 'contacts-phone', <>{t('contacts.phone')} <span className="req-star" aria-hidden="true">*</span></>, () => setDraft((d) => ({ form: { ...d.form, phone_e164: '' }, picked: '' })))}
     <PhoneInput country={dial} onCountryChange={setPicked} id="contacts-phone" placeholder={t('contacts.phone')}
-      required value={form.phone_e164} onChange={(e) => set({ phone_e164: e.target.value })} />
+      locked={isCountryLocked(form.phone_e164)} required value={form.phone_e164} onChange={(e) => set({ phone_e164: e.target.value })} />
+    {under('phone_e164')}
     <p className="hint">{t('contacts.numberHint', getPhoneFormatExamples(dial))}</p>
     {field('tags', 'contacts-tags', t('contacts.tags'))}
     <p className="hint">{t('contacts.tagsHint')}</p>

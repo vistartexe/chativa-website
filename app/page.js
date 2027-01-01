@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { db } from '../lib/supabase';
-import { waLink, isLong, approved, formatContact, getPhoneFormatExamples, collectPhones, detectCountryFromE164 } from '../lib/wa';
+import { isCountryLocked, waLink, isLong, approved, formatContact, getPhoneFormatExamples, collectPhones, detectCountryFromE164 } from '../lib/wa';
 import PhoneInput from './PhoneInput';
 import Contacts from './Contacts';
 import Settings from './Settings';
@@ -19,7 +19,7 @@ import PageHeader from './PageHeader';
 import { formatDate, formatTime } from '../lib/date';
 import Icon, { ToneIcon, InfoCircleIcon } from './Icons';
 import { notice, noticeText, shortId } from '../lib/notice';
-import { GRACE_WINDOW_MS, TIMEFRAME_ERROR } from '../lib/cooldown';
+import { occupiedFrom, getActiveSendCooldown, formatShiftDuration, GRACE_WINDOW_MS, TIMEFRAME_ERROR } from '../lib/cooldown';
 import { usePrefs } from './PrefsProvider';
 
 const choices = {
@@ -180,10 +180,48 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
         </div>)}
       </div> : delivery(m))}
       {!batch && <div className="row">{profileSelect(m, ids)}{trainBox(m, ids)}</div>}
+      {!m.imported && <ScheduleAll items={items} rows={rows} textOf={textOf} onSendStart={onSendStart} onSendComplete={onSendComplete} reload={reload} say={say} />}
       <div className="row modal-danger">
         <button className="btn-danger" onClick={remove}>{t('common.delete')}</button>
       </div>
     </div>
+  </div>;
+}
+
+// Schedules every unsent recipient, one request at a time, so the server spaces each after the last.
+function ScheduleAll({ items, rows, textOf, onSendStart, onSendComplete, reload, say }) {
+  const { t, lang } = usePrefs();
+  const [busy, setBusy] = useState(false);
+  const [when, setWhen] = useState('');
+  const todo = items.filter((x) => x.status !== 'sent');
+  async function run(base, now) {
+    setBusy(true);
+    let first = now && !getActiveSendCooldown(occupiedFrom(rows).sent).blocked;
+    for (const x of todo) {
+      onSendStart(x.id);
+      const post = (url, extra) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messageId: x.id, phone: x.phone_e164, text: textOf(x), ...extra }) });
+      const id = shortId(x.id);
+      try {
+        let r = first && await post('/api/whatsapp/send');
+        const sent = r && r.status !== 429;
+        first = false;
+        if (!sent) r = await post('/api/schedule', { scheduledAt: new Date(Math.max(base, Date.now() + 2000)).toISOString(), autoShift: true });
+        const d = await r.json();
+        if (!r.ok) { say(d.error); break; }
+        if (d.shiftedByMs > 1000 && !now) say(['note.shifted', { id, duration: formatShiftDuration(d.shiftedByMs, lang) }]);
+        say([sent ? 'note.sent' : 'note.scheduled', { id }]);
+      } catch { say('common.noServer'); break; }
+      finally { onSendComplete(x.id); reload(x.id); }
+    }
+    setBusy(false);
+  }
+  if (!todo.length) return null;
+  return <div className="row schedule-all">
+    <button disabled={busy} onClick={() => run(Date.now(), true)}>{t('send.now')}</button>
+    {[10, 20, 30, 60].map((m) => <button key={m} disabled={busy} onClick={() => run(Date.now() + m * 60000)}>{m === 60 ? t('schedule.oneHour') : `+${m}m`}</button>)}
+    <input type="datetime-local" aria-label={t('schedule.label')} value={when} onChange={(e) => setWhen(e.target.value)} />
+    <button disabled={busy || !(new Date(when) > Date.now())} onClick={() => run(new Date(when).getTime())}>{t('schedule.all')}</button>
+    {busy && <span role="status">{t('send.sending')}</span>}
   </div>;
 }
 
@@ -219,6 +257,7 @@ export default function Dashboard() {
   // setTimeout lets Settings drop its "unsaved" page-close warning first.
   const go = (next) => (next === 'signOut' ? setTimeout(signOut, 0) : setTab(next));
   const navigateToTab = (next) => {
+    if (next === 'signOut' && !confirm(t('auth.confirmSignOut'))) return;
     if (tab === 'Settings' && next !== 'Settings' && settingsGuard.current?.isDirty) return setPendingTab(next);
     go(next);
   };
@@ -484,9 +523,9 @@ export default function Dashboard() {
   // Never leave the page locked behind a pop-up whose messages are gone.
   useEffect(() => { if (activeModal && !modalItems.length) setActiveModal(null); }, [activeModal, modalItems.length]);
   const modalBatch = modalItems[0]?.batch_id;
-  const hasLogs = ['Compose', 'Drafts', 'Contacts', 'Style Profiles'].includes(tab);
+  const hasLogs = ['Overview', 'Compose', 'Drafts', 'Contacts', 'Style Profiles'].includes(tab);
   const hasRightPanel = hasLogs || tab === 'Training Data';
-  const pageLogs = logsByPage[tab] || [];
+  const pageLogs = tab === 'Overview' ? Object.values(logsByPage).flat().sort((a, b) => b.id - a.id) : logsByPage[tab] || [];
   const list = (v) => v.map((x) => `{{${x}}}`).join(', ');
   const warn = (field, text) => ({ tone: 'warning', field, text });
   const warnings = [
@@ -501,6 +540,8 @@ export default function Dashboard() {
   // A result is dropped once what it complained about is fixed.
   const fixed = alert && ((alert.field === 'field.prompt' && form.prompt.trim()) || (alert.msg === 'compose.needNumber' && targets.length));
   const alerts = [...warnings.map(notice), ...(alert && !fixed ? [alert] : [])];
+  const placed = ['field.prompt', 'field.numbers', 'field.numbersN', 'field.variableTable', 'field.csv', 'field.insertVariable'];
+  const under = (...fields) => alerts.filter((a) => fields.includes([].concat(a.field)[0])).map((a, i) => <ComposeAlert key={i} alert={a} />);
   const day = (m) => formatDate(m.created_at, lang);
   const ordered = sort === 'desc' ? shown : [...shown].reverse();
 
@@ -569,8 +610,8 @@ export default function Dashboard() {
             </div>
             <PhoneInput id={`compose-numbers-${row.id}`} country={row.country} onCountryChange={(country) => setPhoneRow(row.id, { country })}
               contacts={contacts} selected={row.selected}
-              locked={!!row.locked && !!(row.selected?.length || row.value.trim())}
-              onPick={(c) => { started.current ||= Date.now(); setPhoneRow(row.id, { selected: [...(row.selected || []), c], locked: true,
+              locked={!!row.selected?.length || isCountryLocked(row.value)}
+              onPick={(c) => { started.current ||= Date.now(); setPhoneRow(row.id, { selected: [...(row.selected || []), c],
                 ...(!row.selected?.length && { country: detectCountryFromE164(c.phone_e164) || row.country }) }); }}
               onRemove={(phone) => setPhoneRow(row.id, { selected: row.selected.filter((c) => c.phone_e164 !== phone) })}
               disabled={tableActive} placeholder={t('compose.numbers')} aria-label={`${t('compose.numbers')}${i > 0 ? ` #${i + 1}` : ''}`}
@@ -579,11 +620,13 @@ export default function Dashboard() {
           </div>)}
           <button type="button" className="btn-secondary add-phones" disabled={tableActive} onClick={addPhoneRow}>+ {t('compose.addPhones')}</button>
         </div>
+        {under('field.numbers', 'field.numbersN')}
         <div className="field-head">
           <label htmlFor="compose-prompt">{t('common.goal')} <span className="req-star" aria-hidden="true">*</span></label>
           <ResetButton disabled={!form.prompt} onReset={() => setField('prompt', '')} />
         </div>
         <p><textarea rows="3" aria-required="true" {...field('prompt', t('common.goal'))} /></p>
+        {under('field.prompt')}
         {useVariables && <>
           <div className="field-head">
             <label htmlFor="compose-variables">{t('compose.variables')}</label>
@@ -592,6 +635,7 @@ export default function Dashboard() {
           <p><textarea id="compose-variables" rows="5" spellCheck="false" placeholder={'phone,name,company\n0812-3456-7890,Sari,Toko Maju'} value={variablesInput}
             onChange={(e) => { started.current ||= Date.now(); setVariablesInput(e.target.value); }} /></p>
           <p className="hint">{t('compose.variablesHint')}{useCsv && ` ${t('compose.variablesCsvHint')}`}</p>
+          {under('field.variableTable', 'field.csv')}
           {(variablesInput.trim() || fileName) && <div role="status">
             <p className="hint var-table-note">{tableActive ? t('compose.csvSummary', { n: validPeople.length }) : t('compose.csvEmpty')}</p>
           </div>}
@@ -618,7 +662,7 @@ export default function Dashboard() {
           </label>
         </div>
         <button type="button" className="compose-generate-btn" onClick={generate} disabled={busy}>{t(busy ? 'common.writing' : 'compose.write')}</button>
-        <div className="compose-alerts">{alerts.map((a, i) => <ComposeAlert key={i} alert={a} />)}</div>
+        <div className="compose-alerts">{alerts.filter((a) => a.tone !== 'success' && !placed.includes([].concat(a.field)[0])).map((a, i) => <ComposeAlert key={i} alert={a} />)}</div>
         {options.length > 0 && <>
           <div className="segmented options-slider" style={{ '--count': options.length, '--active': activeIdx }}>
             {options.map((o, i) => <button key={i} type="button" aria-pressed={activeIdx === i} onClick={() => setActiveIdx(i)}>{t('compose.option', { n: i + 1 })}</button>)}
@@ -631,6 +675,8 @@ export default function Dashboard() {
             <div className="compose-edit-wrap">
               <textarea aria-required="true" aria-label={t('compose.message')} value={text} onChange={(e) => updateActiveText(e.target.value)} />
             </div>
+            {!text.trim() && <ComposeAlert alert={{ tone: 'warning', msg: 'compose.emptyMessage' }} />}
+            {under('field.insertVariable')}
             <span className="compose-compare-label">{t('compose.preview')}</span>
             <div className="bubble"><div className="preview">{format(text)}</div></div>
           </div>
@@ -687,7 +733,8 @@ export default function Dashboard() {
     </main>
     {hasLogs && <details className="right-panel logs-panel" open>
       <summary>{t('logs.title')}</summary>
-      <p className="hint">{t('logs.description')}</p>
+      <p className="hint">{t(tab === 'Overview' ? 'logs.descriptionAll' : 'logs.description')}</p>
+      {tab === 'Overview' && pageLogs.length > 0 && <button type="button" onClick={() => setLogsByPage({ Compose: [], Drafts: [], Contacts: [], 'Style Profiles': [] })}>{t('logs.clear')}</button>}
       {!pageLogs.length && <p>{t('logs.empty')}</p>}
       <ol>{pageLogs.map((x) => <li key={x.id} className={`tone-${x.tone}`}><time>{formatTime(x.time, lang)}</time><span className="log-line"><ToneIcon tone={x.tone} /><span>{noticeText(t, x)}</span></span></li>)}</ol>
     </details>}

@@ -13,7 +13,8 @@ export default function PhoneInput({ country, onCountryChange, contacts, selecte
   // An untouched field offers everyone; after that only the row's country, and nothing while a typed number is invalid.
   const matches = !contacts || input.disabled || !validatePhoneInputChunk(typed, country) ? []
     : contacts.filter((c) => !taken.has(c.phone_e164) && ((!typed && !selected.length) || detectCountryFromE164(c.phone_e164) === country));
-  const field = <input inputMode="tel" {...input} placeholder={selected.length ? '' : input.placeholder} />;
+  const field = <input inputMode="tel" {...input} placeholder={selected.length ? '' : input.placeholder}
+    onKeyDown={(e) => { if (e.key === 'Backspace' && selected.length && !e.currentTarget.selectionStart && !e.currentTarget.selectionEnd) { e.preventDefault(); onRemove(selected.at(-1).phone_e164); } }} />;
   return <div className="phone-input"
     onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
     onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}>
