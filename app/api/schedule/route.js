@@ -1,11 +1,13 @@
 import { session, fail } from '../../../lib/api-user';
 import { put, occupiedRows } from '../../../lib/outbox';
-import { isGatewayConfigured } from '../../../lib/gateway';
+import { isGatewayConfigured, checkGatewayHealth } from '../../../lib/gateway';
 import { occupiedFrom, isInsideCooldownWindow, findNextAvailableSlot, earliestFreeMinute } from '../../../lib/cooldown';
 export async function POST(req) {
   const sb = await session();
   if (!sb) return fail('Not signed in.', 401);
   if (!isGatewayConfigured()) return fail('WhatsApp gateway is not configured.', 503);
+  const health = await checkGatewayHealth();
+  if (!health.reachable || !health.connected) return Response.json({ error: 'schedule.gatewayOffline', gatewayOffline: true }, { status: 503 });
   const b = await req.json();
   const now = Date.now();
   const desired = Date.parse(b.scheduledAt);

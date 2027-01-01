@@ -12,7 +12,7 @@ import ResetButton from './ResetButton';
 import { groupDrafts, batchItems, formatBatchRecipients, countBatchStatuses, formatBatchIds, isDuplicateDraft } from '../lib/drafts';
 import Direct from './Direct';
 import GatewayStatus from './GatewayStatus';
-import { parseCsv, headerVariables, placeholders, buildCsvTemplate, recipients, fill, MAX_ROWS } from '../lib/batch';
+import { parseCsv, headerVariables, placeholders, buildCsvTemplate, fill, MAX_ROWS, hasPhoneHeader, analyzeTableRecipients, formatValidRecipients } from '../lib/batch';
 import Overview from './Overview';
 import Guide from './Guide';
 import PageHeader from './PageHeader';
@@ -34,7 +34,7 @@ const groups = {
   teach: ['Contacts', 'Style Profiles', 'Training Data'],
   prefs: ['Settings'],
 };
-const format = (t) => t.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) => {
+const format = (t) => String(t ?? '').split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/).map((s, i) => {
   if (i % 2 === 0) return s;
   const Tag = { '*': 'b', _: 'i', '~': 's' }[s[0]];
   const marks = s.startsWith('**') ? 2 : 1;
@@ -78,7 +78,9 @@ function BatchStatus({ items }) {
 }
 
 // items holds one message, or every message of a batch. siblings is the whole batch even when only one row is open.
-function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSendStart, onSendComplete, changeMany, edit, reload, onClose, say }) {
+function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSendStart, onSendComplete, changeMany, edit, reload, onClose, say, focusId, gatewayOffline, onGatewayOffline }) {
+  const [schedulingBusy, setSchedulingBusy] = useState(false);
+  const sched = { schedulingBusy, gatewayOffline, onGatewayOffline, onScheduleStart: () => setSchedulingBusy(true), onScheduleEnd: () => setSchedulingBusy(false) };
   const { t } = usePrefs();
   const m = items[0];
   const batch = items.length > 1;
@@ -89,7 +91,7 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
     : !batch && !m.imported && m.status === 'sent' ? 'drafts.lockSent' : null;
   // Decided on open: one shared text for the whole batch, or a personal text per recipient.
   const [uniform] = useState(() => items.every((x) => x.final_text === m.final_text));
-  const [picked, setPicked] = useState(m.id);
+  const [picked, setPicked] = useState(focusId || m.id);
   const current = items.find((x) => x.id === picked) || m;
   // What is typed lives here, so a reload cannot overwrite it.
   const [texts, setTexts] = useState({});
@@ -132,7 +134,7 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
       ? <button disabled={sendingIds.has(x.id)} onClick={() => markDraft(x)}>{t('common.markDraft')}</button>
       : <button disabled={sendingIds.has(x.id)} onClick={() => markSent(x)}>{t('common.markSent')}</button>}</>}
     direct={{ schedule: true, body: { messageId: x.id, text: textOf(x) }, status: x.status, at: x.scheduled_at, error: x.send_error,
-      rows, onDone: reload, onSendStart, onSendComplete }} />;
+      rows, onDone: reload, onSendStart, onSendComplete, ...sched }} />;
   const profileSelect = (x, targets) => <label className="field-label">{t('common.styleProfile')}
     <select aria-label={t('drafts.profileFor')} value={x.style_profile_id || ''} onChange={(e) => changeMany(targets, { style_profile_id: e.target.value || null })}>
       <option value="">{t('common.noProfile')}</option>
@@ -180,7 +182,7 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
         </div>)}
       </div> : delivery(m))}
       {!batch && <div className="row batch-recipient-meta">{profileSelect(m, ids)}{trainBox(m, ids)}</div>}
-      {!m.imported && siblings.length > 1 && <ScheduleAll items={siblings} rows={rows} textOf={textOf} onSendStart={onSendStart} onSendComplete={onSendComplete} reload={reload} say={say} />}
+      {!m.imported && siblings.length > 1 && <ScheduleAll {...sched} items={siblings} rows={rows} textOf={textOf} onSendStart={onSendStart} onSendComplete={onSendComplete} reload={reload} say={say} />}
       <div className="row modal-danger">
         <button className="btn-danger" onClick={remove}>{t('common.delete')}</button>
       </div>
@@ -189,13 +191,14 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
 }
 
 // Schedules every unsent recipient, one request at a time, so the server spaces each after the last.
-function ScheduleAll({ items, rows, textOf, onSendStart, onSendComplete, reload, say }) {
+function ScheduleAll({ items, rows, textOf, onSendStart, onSendComplete, reload, say, schedulingBusy, gatewayOffline, onGatewayOffline, onScheduleStart, onScheduleEnd }) {
   const { t, lang } = usePrefs();
   const [busy, setBusy] = useState(false);
   const [when, setWhen] = useState('');
   const todo = items.filter((x) => x.status !== 'sent');
   async function run(base, now) {
     setBusy(true);
+    onScheduleStart();
     let first = now && !getActiveSendCooldown(occupiedFrom(rows).sent).blocked;
     for (const x of todo) {
       onSendStart(x.id);
@@ -207,22 +210,28 @@ function ScheduleAll({ items, rows, textOf, onSendStart, onSendComplete, reload,
         first = false;
         if (!sent) r = await post('/api/schedule', { scheduledAt: new Date(Math.max(base, Date.now() + 2000)).toISOString(), autoShift: true });
         const d = await r.json();
-        if (!r.ok) { say(d.error); break; }
+        if (!r.ok) { if (d.gatewayOffline) onGatewayOffline(); say(d.error); break; }
         if (d.shiftedByMs > 1000 && !now) say(['note.shifted', { id, duration: formatShiftDuration(d.shiftedByMs, lang) }]);
         say([sent ? 'note.sent' : 'note.scheduled', { id }]);
-      } catch { say('common.noServer'); break; }
+      } catch { onGatewayOffline(); say('schedule.gatewayOffline'); break; }
       finally { onSendComplete(x.id); reload(x.id); }
     }
     setBusy(false);
+    onScheduleEnd();
   }
+  const locked = busy || schedulingBusy;
   if (!todo.length) return null;
-  return <div className="row schedule-controls schedule-all">
-    <button disabled={busy} onClick={() => run(Date.now(), true)}>{t('send.now')}</button>
-    {[10, 20, 30, 60].map((m) => <button key={m} disabled={busy} onClick={() => run(Date.now() + m * 60000)}>{m === 60 ? t('schedule.oneHour') : `+${m}m`}</button>)}
-    <div className="schedule-time-row">
-      <input type="datetime-local" aria-label={t('schedule.label')} value={when} onChange={(e) => setWhen(e.target.value)} />
-      <button disabled={busy || !(new Date(when) > Date.now())} onClick={() => run(new Date(when).getTime())}>{t('schedule.all')}</button>
-    </div>
+  return <div className="schedule-all">
+    <span className="field-head">{t('schedule.batchTitle')}</span>
+    {gatewayOffline ? <p className="alert tone-warning" role="alert"><InfoCircleIcon /><span>{t('schedule.gatewayOffline')}</span></p>
+    : <div className="schedule-grid">
+      <div className="schedule-quick-row">
+        <button disabled={locked} onClick={() => run(Date.now(), true)}>{t('send.now')}</button>
+        {[10, 20, 30, 60].map((m) => <button key={m} disabled={locked} onClick={() => run(Date.now() + m * 60000)}>{m === 60 ? t('schedule.oneHour') : `+${m}m`}</button>)}
+      </div>
+      <input type="datetime-local" className="schedule-date-input" aria-label={t('schedule.label')} disabled={locked} value={when} onChange={(e) => setWhen(e.target.value)} />
+      <button className="schedule-submit-btn" disabled={locked || !(new Date(when) > Date.now())} onClick={() => run(new Date(when).getTime())}>{t('schedule.all')}</button>
+    </div>}
     {busy && <span role="status">{t('send.sending')}</span>}
   </div>;
 }
@@ -252,6 +261,14 @@ export default function Dashboard() {
   const [email, setEmail] = useState('');
   useEffect(() => { db().auth.getUser().then(({ data }) => setEmail(data.user?.email || '')); }, []);
   const [tab, setTab] = useState('Compose');
+  const [gateway, setGateway] = useState('checking');
+  async function checkGateway() {
+    try {
+      const d = await (await fetch('/api/whatsapp/status')).json();
+      setGateway(d.connected ? 'connected' : d.reachable ? 'unlinked' : 'offline');
+    } catch { setGateway('offline'); }
+  }
+  const [refreshing, setRefreshing] = useState(false);
   // Settings registers here so navigation can confirm before discarding edits.
   const settingsGuard = useRef(null);
   const signOut = async () => { await db().auth.signOut(); location.assign('/login'); };
@@ -283,7 +300,7 @@ export default function Dashboard() {
   // { type: 'single', id, source } or { type: 'batch', batchId, source }
   const [activeModal, setActiveModal] = useState(null);
   const opener = useRef(null);
-  useEffect(() => { if (!activeModal) opener.current?.focus(); }, [activeModal]);
+  useEffect(() => { if (!activeModal) opener.current?.focus(); checkGateway(); }, [activeModal]);
   // Typed input on these pages lives here so it survives switching tabs.
   const [contactsDraft, setContactsDraft] = useState({ form: { display_name: '', phone_e164: '', tags: '', notes: '' }, picked: '' });
   const [profilesDraft, setProfilesDraft] = useState({ name: '', tone: choices.tone[0] });
@@ -295,7 +312,7 @@ export default function Dashboard() {
   const seq = useRef(0);
   // Shows a toast. Only Compose and Drafts keep logs. Safe to call from the polling timer.
   const say = (input, page = tabRef.current) => {
-    if (!input) return;
+    if (!input || /AbortError/.test(String(input))) return;
     const entry = { ...notice(input), id: ++seq.current, time: Date.now() };
     if (['Compose', 'Drafts', 'Contacts', 'Style Profiles'].includes(page)) setLogsByPage((all) => ({ ...all, [page]: [entry, ...all[page]].slice(0, 200) }));
     setToasts((list) => [...list, entry].slice(-3));
@@ -361,7 +378,7 @@ export default function Dashboard() {
   useEffect(() => {
     const refresh = () => {
       // Not while typing, so a poll cannot undo an edit in progress.
-      if (!document.hidden && document.activeElement?.tagName !== 'TEXTAREA') load();
+      if (!document.hidden && document.activeElement?.tagName !== 'TEXTAREA') load({ silent: true });
     };
     const timer = setInterval(refresh, 30000);
     document.addEventListener('visibilitychange', refresh);
@@ -375,8 +392,13 @@ export default function Dashboard() {
   const variables = useVariables ? headerVariables(variablesInput) : [];
   const table = useVariables ? parseCsv(variablesInput) : [];
   const tableActive = table.length > 0;
-  const people = recipients(table, text, composeCountry, names);
+  const { detectedCountry, people } = analyzeTableRecipients(table, text, composeCountry, names);
   const validPeople = people.filter((r) => !r.problem);
+  const hasPhoneCol = useVariables && hasPhoneHeader(variablesInput);
+  const phoneOff = tableActive || hasPhoneCol;
+  // AI only gets variables that a valid table can actually fill.
+  const aiVariables = hasPhoneCol && table.length <= MAX_ROWS && validPeople.length
+    ? variables.filter((v) => validPeople.some((p) => p.data[v.toLowerCase()])) : [];
   const noColumn = tableActive ? placeholders(text).filter((v) => !(v in table[0])) : [];
   const unfilled = tableActive ? [] : placeholders(text);
   const targets = tableActive
@@ -387,22 +409,23 @@ export default function Dashboard() {
   const setField = (k, value) => setForm((f) => ({ ...f, [k]: value }));
   const field = (k, label) => ({ id: `compose-${k}`, value: form[k], 'aria-label': label, onChange: (e) => { started.current ||= Date.now(); setForm({ ...form, [k]: e.target.value }); } });
 
-  async function load() {
+  async function load({ silent = false } = {}) {
     const call = ++loadSeq.current;
     const report = (key, id) => say([key, { id: shortId(id) }], 'Drafts');
     // First mark any scheduled message whose time passed without sending, so the list read below is current.
     // The filters mean only one of several overlapping loads gets, and reports, each message.
     const { data: gone, error: failed } = await db().from('messages').update({ status: 'unscheduled', send_error: TIMEFRAME_ERROR })
       .eq('status', 'scheduled').lt('scheduled_at', new Date(Date.now() - GRACE_WINDOW_MS).toISOString()).select('id');
-    if (failed) say(failed.message, 'Drafts');
+    const quiet = (e) => silent && /fetch|Load failed|Network|Abort/i.test(e.message);
+    if (failed && !quiet(failed) && call === loadSeq.current) say(failed.message, 'Drafts');
     for (const { id } of gone || []) {
       watched.current.delete(id);
       report('note.unscheduled', id);
     }
     const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, created_at, opened_at, sent_at, dispatched_at, compose_duration_ms, scheduled_at, wa_message_id, send_error, batch_id, batch_pos').order('created_at', { ascending: false });
-    if (error) return say(error.message);
     // An older answer that arrives late must not overwrite a newer one.
     if (call !== loadSeq.current) return;
+    if (error) return quiet(error) ? undefined : say(error.message);
     for (const m of data) {
       if (m.status === 'scheduled') watched.current.add(m.id);
       // While the scheduler is sending, the row reads as a draft for a moment: keep watching.
@@ -423,7 +446,7 @@ export default function Dashboard() {
     setOptions([]); setEditedOptions([]); setActiveIdx(0); made.current = {};
     setBusy(true);
     try {
-      const r = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, tone, phone: !tableActive && phones.length === 1 ? phones[0] : null, variables: variables.length ? variables : undefined }) });
+      const r = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, tone, phone: !phoneOff && phones.length === 1 ? phones[0] : null, variables: aiVariables.length ? aiVariables : undefined }) });
       const d = await r.json();
       if (!r.ok) return compose(d.error);
       setOptions(d.options); setEditedOptions(d.options);
@@ -523,12 +546,12 @@ export default function Dashboard() {
   const list = (v) => v.map((x) => `{{${x}}}`).join(', ');
   const warn = (field, text) => ({ tone: 'warning', field, text });
   const warnings = [
-    ...(tableActive ? [] : bad.map(({ row, list: wrong }) => warn(row > 1 ? ['field.numbersN', { n: row }] : 'field.numbers', ['compose.badNumbers', { list: wrong.join(', ') }]))),
+    ...(phoneOff ? [] : bad.map(({ row, list: wrong }) => warn(row > 1 ? ['field.numbersN', { n: row }] : 'field.numbers', ['compose.badNumbers', { list: wrong.join(', ') }]))),
     useVariables && (variablesInput.trim() || fileName) && !tableActive && warn('field.variableTable', 'compose.csvEmpty'),
     tableActive && !('phone' in table[0]) && warn('field.variableTable', 'compose.needPhone'),
     table.length > MAX_ROWS && warn(fileName ? 'field.csv' : 'field.variableTable', ['compose.csvLimit', { n: table.length }]),
     noColumn.length > 0 && warn('field.variableTable', ['compose.missingColumns', { list: list(noColumn) }]),
-    ...(tableActive ? people.filter((r) => r.problem).map((r) => warn('field.variableTable', ['compose.row', { n: r.line, problem: t(`compose.${r.problem}`, { fields: r.missing.join(', ') }) }])) : []),
+    ...(tableActive ? people.filter((r) => r.problem).map((r) => warn('field.variableTable', ['compose.row', { n: r.line, problem: t(`compose.${r.problem}`, { fields: r.missing.join(', '), dial: r.dial }) }])) : []),
     options.length > 0 && unfilled.length > 0 && warn('field.insertVariable', ['compose.unfilled', { list: list(unfilled) }]),
   ].filter(Boolean);
   // A result is dropped once what it complained about is fixed.
@@ -558,7 +581,7 @@ export default function Dashboard() {
             <span className="rail-toggle-avatar"><img src="/chativa.png" alt="Chativa" className="brand-logo-collapsed" title={email} /></span>
           </button>
         </div>
-        <GatewayStatus />
+        <GatewayStatus state={gateway} onRefresh={() => { setGateway('checking'); checkGateway(); }} />
         <nav aria-label={t('nav.main')}>
           {Object.entries(groups).map(([group, pages]) => <Fragment key={group}>
             <p className="nav-group-label"><span className="label">{t(`group.${group}`)}</span></p>
@@ -576,7 +599,9 @@ export default function Dashboard() {
       </aside>
     <div key={tab} className={`page-content${hasRightPanel ? ' has-right-panel' : ''}`}>
     <main tabIndex={-1} className={[hasLogs && 'is-compose', tab === 'Style Profiles' && 'is-profiles'].filter(Boolean).join(' ') || undefined}>
-      <PageHeader key={tab} page={tab} />
+      <PageHeader key={tab} page={tab} action={tab === 'Drafts' && <button type="button" className="btn-secondary drafts-refresh-btn" disabled={refreshing}
+        onClick={async () => { setRefreshing(true); try { await load(); } finally { setRefreshing(false); } }}>
+        <Icon name="refresh" />{t(refreshing ? 'drafts.refreshing' : 'drafts.refresh')}</button>} />
       {tab === 'Compose' ? <>
         <div className="compose-switches">
           <Toggle label={t('compose.insertVariable')} on={useVariables} onToggle={toggleVariables} />
@@ -597,7 +622,7 @@ export default function Dashboard() {
         <div className="phone-rows-stack">
           {phoneRows.map((row, i) => <div className="phone-row" key={row.id}>
             <div className="field-head">
-              <label htmlFor={`compose-numbers-${row.id}`}>{t('compose.numbersLabel')}{i > 0 && ` #${i + 1}`} {i === 0 && !tableActive && <span className="req-star" aria-hidden="true">*</span>}</label>
+              <label htmlFor={`compose-numbers-${row.id}`}>{t('compose.numbersLabel')}{i > 0 && ` #${i + 1}`} {i === 0 && !phoneOff && <span className="req-star" aria-hidden="true">*</span>}</label>
               {i === 0
                 ? <ResetButton disabled={!row.value && !row.selected?.length} onReset={() => setPhoneRow(row.id, { value: '', selected: [] })} />
                 : <button type="button" className="phone-row-remove" onClick={() => removePhoneRow(row.id)}>× {t('compose.removePhones')}</button>}
@@ -608,11 +633,11 @@ export default function Dashboard() {
               onPick={(c) => { started.current ||= Date.now(); setPhoneRow(row.id, { selected: [...(row.selected || []), c],
                 ...(!row.selected?.length && { country: detectCountryFromE164(c.phone_e164) || row.country }) }); }}
               onRemove={(phone) => setPhoneRow(row.id, { selected: row.selected.filter((c) => c.phone_e164 !== phone) })}
-              disabled={tableActive} placeholder={t('compose.numbers')} aria-label={`${t('compose.numbers')}${i > 0 ? ` #${i + 1}` : ''}`}
+              disabled={phoneOff} placeholder={t('compose.numbers')} aria-label={`${t('compose.numbers')}${i > 0 ? ` #${i + 1}` : ''}`}
               value={row.value} onChange={(e) => { started.current ||= Date.now(); setPhoneRow(row.id, { value: e.target.value }); }} />
-            <p className="hint">{tableActive ? t('compose.csvWins') : t('compose.numbersHint', getPhoneFormatExamples(row.country))}</p>
+            <p className="hint">{phoneOff ? t('compose.csvWins') : t('compose.numbersHint', getPhoneFormatExamples(row.country))}</p>
           </div>)}
-          <button type="button" className="btn-secondary add-phones" disabled={tableActive} onClick={addPhoneRow}>+ {t('compose.addPhones')}</button>
+          <button type="button" className="btn-secondary add-phones" disabled={phoneOff} onClick={addPhoneRow}>+ {t('compose.addPhones')}</button>
         </div>
         {under('field.numbers', 'field.numbersN')}
         <div className="field-head">
@@ -631,7 +656,8 @@ export default function Dashboard() {
           <p className="hint">{t('compose.variablesHint')}{useCsv && ` ${t('compose.variablesCsvHint')}`}</p>
           {under('field.variableTable', 'field.csv')}
           {(variablesInput.trim() || fileName) && <div role="status">
-            <p className="hint var-table-note">{tableActive ? t('compose.csvSummary', { n: validPeople.length }) : t('compose.csvEmpty')}</p>
+            {detectedCountry && <p className="hint var-table-note">{t('compose.currentCountryCode', { dial: `+${detectedCountry.dial}` })}</p>}
+            <p className="hint var-table-note">{tableActive ? t('compose.validRecipients', { list: formatValidRecipients(validPeople, t) }) : t('compose.csvEmpty')}</p>
           </div>}
         </>}
         <div className="field-head">
@@ -729,17 +755,19 @@ export default function Dashboard() {
       <summary>{t('logs.title')}</summary>
       <p className="hint">{t(tab === 'Overview' ? 'logs.descriptionAll' : 'logs.description')}</p>
       <button type="button" className="logs-clear" disabled={!pageLogs.length} onClick={clearLogs}>{t(tab === 'Overview' ? 'logs.clearAll' : 'logs.clear')}</button>
-      {!pageLogs.length && <p>{t('logs.empty')}</p>}
-      <ol>{pageLogs.map((x) => <li key={x.id} className={`tone-${x.tone}`}><time>{formatTime(x.time, lang)}</time><span className="log-line"><ToneIcon tone={x.tone} /><span>{noticeText(t, x)}</span></span></li>)}</ol>
+      {!pageLogs.length ? <p className="logs-empty">{t('logs.empty')}</p> : <ol>{pageLogs.map((x) => <li key={x.id} className={`tone-${x.tone}`}><time>{formatTime(x.time, lang)}</time><span className="log-line"><ToneIcon tone={x.tone} /><span>{noticeText(t, x)}</span></span></li>)}</ol>}
     </details>}
     {tab === 'Training Data' && <TrainingSavedPanel messages={rows} change={change} go={navigateToTab}
-      onOpenMessage={(id, el) => { opener.current = el; setActiveModal({ type: 'single', id, source: 'Training Data' }); }} />}
+      onOpenMessage={(id, el) => { opener.current = el; const m = rows.find((x) => x.id === id);
+        setActiveModal(m?.batch_id && !m.imported && batchItems(rows, m.batch_id).length > 1
+          ? { type: 'batch', batchId: m.batch_id, focusId: id, source: 'Training Data' } : { type: 'single', id, source: 'Training Data' }); }} />}
     </div>
     </div>
-    {modalItems.length > 0 && <DraftModal key={activeModal.batchId || activeModal.id} items={modalItems} names={names} profiles={profiles}
+    {modalItems.length > 0 && <DraftModal key={activeModal.batchId || activeModal.id} focusId={activeModal.focusId} items={modalItems} names={names} profiles={profiles}
       siblings={modalBatch ? batchItems(rows, modalBatch) : modalItems} rows={rows}
       sendingIds={sendingIds} onSendStart={onSendStart} onSendComplete={onSendComplete}
       say={(msg) => say(msg, 'Drafts')} changeMany={changeMany} edit={editRows}
-      reload={(id) => { watched.current.delete(id); load(); }} onClose={() => setActiveModal(null)} />}
+      reload={(id) => { watched.current.delete(id); load(); }} onClose={() => setActiveModal(null)}
+      gatewayOffline={gateway === 'offline' || gateway === 'unlinked'} onGatewayOffline={() => setGateway('offline')} />}
   </>;
 }

@@ -16,7 +16,7 @@ export default function PhoneInput({ country, onCountryChange, contacts, selecte
   const field = <input inputMode="tel" {...input} placeholder={selected.length ? '' : input.placeholder}
     onKeyDown={(e) => { if (e.key === 'Backspace' && selected.length && !e.currentTarget.selectionStart && !e.currentTarget.selectionEnd) { e.preventDefault(); onRemove(selected.at(-1).phone_e164); } }} />;
   return <div className="phone-input"
-    onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
+    onBlur={(e) => { if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
     onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}>
     <select aria-label={t('common.countryCode')} value={country} disabled={locked} onChange={(e) => onCountryChange(e.target.value)}>
       {Object.entries(countries).map(([code, dial]) => <option key={code} value={code}>{code} +{dial}</option>)}

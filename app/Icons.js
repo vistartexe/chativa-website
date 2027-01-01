@@ -1,4 +1,5 @@
 const paths = {
+  refresh: 'M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6',
   Guide: 'M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h8M8 11h6',
   Overview: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   Compose: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',

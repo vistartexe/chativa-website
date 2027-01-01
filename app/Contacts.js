@@ -22,7 +22,7 @@ export default function Contacts({ draft, setDraft, contacts, country, reload, s
   const reset = () => setErr(null) || setDraft({ form: empty, picked: '' });
   // Saved numbers already carry their country code, so show it with + and match the dropdown to it.
   const edit = (c) => setDraft({
-    form: { ...c, phone_e164: `+${c.phone_e164}`, tags: c.tags.join(', ') },
+    form: { ...c, phone_e164: `+${c.phone_e164}`, tags: (c.tags || []).join(', ') },
     picked: detectCountryFromE164(c.phone_e164) || '',
   });
   const head = (k, id, label, onReset = () => set({ [k]: '' })) => <div className="field-head">

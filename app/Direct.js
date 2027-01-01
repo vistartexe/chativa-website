@@ -9,7 +9,7 @@ const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).to
 let sending = false; // one send at a time across every card
 
 // rows are every loaded message: they hold the times the cooldown has to work around.
-export default function Direct({ body, status, at, error, onDone, onSendStart, onSendComplete, rows = [], schedule = true, say }) {
+export default function Direct({ body, status, at, error, onDone, onSendStart, onSendComplete, rows = [], schedule = true, say, schedulingBusy, gatewayOffline, onGatewayOffline, onScheduleStart, onScheduleEnd }) {
   const { t, lang } = usePrefs();
   const [busy, setBusy] = useState(false);
   const [when, setWhen] = useState('');
@@ -41,12 +41,14 @@ export default function Direct({ body, status, at, error, onDone, onSendStart, o
   }
   async function call(url, extra, ok, method = 'POST') {
     setBusy(true);
+    const scheduling = url === '/api/schedule';
+    if (scheduling) onScheduleStart?.();
     try {
       const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, ...extra }) });
       const d = await r.json();
       if (r.status === 429) note('note.cooldownWait', { n: d.retryAfterSec });
       else if (r.status === 409 && d.error === 'cooldown_conflict') note('note.cooldownConflict', { time: formatDateTime(d.nextAvailableAt, lang) });
-      else if (!r.ok) say?.(d.error);
+      else if (!r.ok) { if (d.gatewayOffline) onGatewayOffline?.(); say?.(d.error); }
       else {
         if (d.shiftedByMs > 0) note('note.shifted', { duration: formatShiftDuration(d.shiftedByMs, lang) });
         note(ok);
@@ -55,8 +57,11 @@ export default function Direct({ body, status, at, error, onDone, onSendStart, o
       }
       if (d.id) onDone?.(d.id);
       return r.ok;
-    } catch { say?.('common.noServer'); return false; }
-    finally { setBusy(false); }
+    } catch {
+      if (scheduling) onGatewayOffline?.();
+      say?.(scheduling ? 'schedule.gatewayOffline' : 'common.noServer'); return false;
+    }
+    finally { setBusy(false); if (scheduling) onScheduleEnd?.(); }
   }
   function pickPreset(minutes) {
     const slot = findNextAvailableSlot(Date.now() + minutes * 60000, occupied);
@@ -69,19 +74,24 @@ export default function Direct({ body, status, at, error, onDone, onSendStart, o
     const auto = preset?.value === when;
     call('/api/schedule', { scheduledAt: auto ? preset.iso : new Date(when).toISOString(), autoShift: auto }, 'note.scheduled');
   }
+  const locked = busy || schedulingBusy;
   if (status === 'sent') return null;
   return <div className="row schedule-controls">
-    <button disabled={busy || cooldown.blocked || sent === body.text} onClick={send}>{t(busy ? 'send.sending' : error ? 'send.retry' : 'send.now')}</button>
-    {schedule && <>
-    {[10, 20, 30, 60].map((m) => <button key={m} type="button" onClick={() => pickPreset(m)}>{m === 60 ? t('schedule.oneHour') : `+${m}m`}</button>)}
-    <div className="schedule-time-row">
-      <input type="datetime-local" aria-label={t('schedule.label')} value={when} onChange={(e) => { setWhen(e.target.value); setPreset(null); }} />
-      <button disabled={busy || !when || !!conflict} onClick={submit}>{t('schedule.btn')}</button>
-    </div>
-    </>}
+    {(() => {
+      const now = <button disabled={locked || cooldown.blocked || sent === body.text} onClick={send}>{t(busy ? 'send.sending' : error ? 'send.retry' : 'send.now')}</button>;
+      if (!schedule) return now;
+      if (gatewayOffline) return <>{now}<p className="alert tone-warning" role="alert"><InfoCircleIcon /><span>{t('schedule.gatewayOffline')}</span></p></>;
+      return <div className="schedule-grid">
+        <div className="schedule-quick-row">{now}
+          {[10, 20, 30, 60].map((m) => <button key={m} type="button" disabled={locked} onClick={() => pickPreset(m)}>{m === 60 ? t('schedule.oneHour') : `+${m}m`}</button>)}
+        </div>
+        <input type="datetime-local" className="schedule-date-input" aria-label={t('schedule.label')} disabled={locked} value={when} onChange={(e) => { setWhen(e.target.value); setPreset(null); }} />
+        <button className="schedule-submit-btn" disabled={locked || !when || !!conflict} onClick={submit}>{t('schedule.btn')}</button>
+      </div>;
+    })()}
     {status === 'scheduled' && <>
       <span>{t('status.scheduled')}: {formatDateTime(at, lang)}</span>
-      <button disabled={busy} onClick={() => call('/api/schedule', {}, 'note.cancelled', 'DELETE')}>{t('schedule.cancel')}</button>
+      <button disabled={locked} onClick={() => call('/api/schedule', {}, 'note.cancelled', 'DELETE')}>{t('schedule.cancel')}</button>
     </>}
     {cooldown.blocked && <p className="cooldown-caption">{t('note.cooldownWait', { n: Math.ceil(cooldown.remainingMs / 1000) })}</p>}
     {conflict && <p className="alert tone-warning" role="alert"><InfoCircleIcon /><span>{t('note.cooldownConflict', { time: formatDateTime(new Date(conflict).toISOString(), lang) })}</span></p>}
