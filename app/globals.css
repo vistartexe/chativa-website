@@ -364,3 +364,5 @@ aside nav>.nav-group-label:first-child{margin-top:6px}
 .unsaved-card{max-width:420px}
 .unsaved-card h3{margin-top:0}
 .unsaved-card .row{justify-content:flex-end;margin-bottom:0}
+
+.draft-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }

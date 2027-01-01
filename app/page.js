@@ -9,7 +9,7 @@ import Settings from './Settings';
 import Profiles from './Profiles';
 import Training, { TrainingSavedPanel } from './Training';
 import ResetButton from './ResetButton';
-import { groupDrafts, batchItems, formatBatchRecipients, countBatchStatuses } from '../lib/drafts';
+import { groupDrafts, batchItems, formatBatchRecipients, countBatchStatuses, formatBatchIds, isDuplicateDraft } from '../lib/drafts';
 import Direct from './Direct';
 import GatewayStatus from './GatewayStatus';
 import { parseCsv, headerVariables, placeholders, buildCsvTemplate, recipients, fill, MAX_ROWS } from '../lib/batch';
@@ -407,11 +407,11 @@ export default function Dashboard() {
     if (csvInput.current) csvInput.current.value = '';
   }
   const toggleVariables = () => {
-    if (useVariables) { setUseCsv(false); resetFile(); }
+    if (useVariables) { setUseCsv(false); setVariablesInput(''); resetFile(); }
     setUseVariables(!useVariables);
   };
   const toggleCsv = () => {
-    if (useCsv) resetFile();
+    if (useCsv) { if (fileName) setVariablesInput(''); resetFile(); }
     setUseCsv(!useCsv);
   };
   async function loadCsv(file) {
@@ -433,9 +433,8 @@ export default function Dashboard() {
     setAlert(null);
     warnings.forEach((w) => say(w, 'Compose'));
     if (!targets.length) return compose({ field: tableActive ? 'field.variableTable' : 'field.numbers', text: 'compose.needNumber' });
-    // A message already saved from here is not added again.
-    const fresh = targets.filter((x) => !made.current[x.phone + x.text]);
-    if (!fresh.length) return compose('note.already');
+    if (isDuplicateDraft(rows, targets)) return compose('note.already');
+    const fresh = targets;
     setSaving(true);
     const batchId = fresh.length > 1 ? crypto.randomUUID() : null;
     const { data, error } = await db().from('messages').insert(fresh.map((x, i) => ({
@@ -664,10 +663,10 @@ export default function Dashboard() {
           {(!i || day(ordered[i - 1]) !== day(g)) && <div className="drafts-date-divider">{day(g)}</div>}
           <button type="button" className="bubble draft-clickable" aria-haspopup="dialog"
           onClick={(e) => { opener.current = e.currentTarget; setActiveModal(g.isBatch ? { type: 'batch', batchId: g.batchId, source: 'Drafts' } : { type: 'single', id: g.items[0].id, source: 'Drafts' }); }}>
-          <span className="bubble-time">{t('drafts.madeOn', { time: formatTime(g.created_at, lang) })}</span>
+          <span className="draft-top"><span className="bubble-time">{t('drafts.madeOn', { time: formatTime(g.created_at, lang) })}</span><span className="message-id">{formatBatchIds(g.items, t)}</span></span>
           <span className="preview">{format(g.items[0].final_text)}</span>
           <span className="draft-meta">
-            <span>{g.isBatch ? formatBatchRecipients(g.items, names, t) : <>{formatContact(names[g.items[0].phone_e164], g.items[0].phone_e164)} <span className="message-id">#{shortId(g.items[0].id)}</span></>}</span>
+            <span>{g.isBatch ? formatBatchRecipients(g.items, names, t) : <>{formatContact(names[g.items[0].phone_e164], g.items[0].phone_e164)}</>}</span>
             {g.isBatch ? <BatchStatus items={g.items} /> : <b className={`status-pill is-${g.items[0].status}`}>{t(`status.${g.items[0].status}`)}</b>}
           </span>
         </button>

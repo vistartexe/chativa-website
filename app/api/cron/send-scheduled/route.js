@@ -3,7 +3,7 @@ import { deliver, claim, occupiedRows } from '../../../../lib/outbox';
 import { GRACE_WINDOW_MS, TIMEFRAME_ERROR, occupiedFrom, getActiveSendCooldown } from '../../../../lib/cooldown';
 export const maxDuration = 60;
 // A run may wait out a cooldown until this point, leaving time for the send itself.
-const WAIT_LIMIT_MS = 40000;
+const WAIT_LIMIT_MS = 10000;
 async function run(req) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) return new Response('Unauthorized', { status: 401 });
@@ -19,9 +19,9 @@ async function run(req) {
   const { data, error } = await sb.from('messages').select('id, user_id, scheduled_at').eq('status', 'scheduled').lte('scheduled_at', iso()).order('scheduled_at').limit(25);
   if (error) return Response.json({ error: error.message }, { status: 500 });
   for (const { id, user_id, scheduled_at } of data) {
-    if (Date.now() - start > 45000) break;
+    if (Date.now() - start > 12000) break;
     const taken = await occupiedRows(sb, user_id);
-    if (taken.error) return Response.json({ error: taken.error.message }, { status: 500 });
+    if (taken.error) { out.error = taken.error.message; break; }
     // Personal number: one message per cooldown of 60 to 90 seconds.
     const { remainingMs } = getActiveSendCooldown(occupiedFrom(taken.data).sent);
     if (remainingMs) {
@@ -45,12 +45,13 @@ async function run(req) {
       continue;
     }
     out.processed++;
-    const r = await deliver(sb, row);
+    const r = await deliver(sb, row).catch((e) => ({ ok: false, error: e.message }));
     out[r.ok ? 'sent' : 'failed']++;
-    if (!r.ok) await sb.from('messages').update({ status: 'unscheduled' }).eq('id', id);
+    if (!r.ok) await sb.from('messages').update({ status: 'unscheduled', send_error: r.error }).eq('id', id);
     // Gateway trouble: leave the rest scheduled for the next run.
     if ([401, 403, 502, 503, 504].includes(r.status)) break;
   }
+  out.remaining = data.length - out.processed;
   return Response.json(out);
 }
 export { run as GET, run as POST };
