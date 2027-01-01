@@ -7,7 +7,7 @@ import ResetButton from './ResetButton';
 import { usePrefs } from './PrefsProvider';
 const empty = { display_name: '', phone_e164: '', tags: '', notes: '' };
 
-export default function Contacts({ draft, setDraft, contacts, country, reload, say, go }) {
+export default function Contacts({ draft, setDraft, contacts, country, reload, say, go, onShowMessages }) {
   const { t } = usePrefs();
   const { form, picked } = draft;
   const set = (patch) => setDraft((d) => ({ ...d, form: { ...d.form, ...patch } }));
@@ -34,13 +34,16 @@ export default function Contacts({ draft, setDraft, contacts, country, reload, s
     const q = db().from('contacts');
     const { error } = await (form.id ? q.update(row).eq('id', form.id) : q.insert(row));
     if (error) return say(error.code === '23505' ? 'contacts.duplicate' : error.message);
-    reset(); say('contacts.saved'); reload();
+    reset(); say(form.id ? 'contacts.edited' : 'contacts.added'); reload();
   }
   async function remove(id) {
     if (!confirm(t('contacts.confirmDelete'))) return;
     const { error } = await db().from('contacts').delete().eq('id', id);
     if (error) say(error.message);
-    else if (form.id === id) reset();
+    else {
+      say('contacts.deleted');
+      if (form.id === id) reset();
+    }
     reload();
   }
   return <>
@@ -61,6 +64,7 @@ export default function Contacts({ draft, setDraft, contacts, country, reload, s
       {c.tags.length > 0 && <div className="contact-tags">{c.tags.map((tag, i) => <span className="contact-tag-pill" key={i}>{tag}</span>)}</div>}
       {c.notes && <p className="contact-notes">{c.notes}</p>}
       <div className="row">
+        <button onClick={() => onShowMessages(c)}>{t('common.showMessages')}</button>
         <button onClick={() => edit(c)}>{t('common.edit')}</button>
         <button className="btn-danger" onClick={() => remove(c.id)}>{t('common.delete')}</button>
       </div>

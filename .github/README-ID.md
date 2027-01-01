@@ -26,13 +26,14 @@
 ## Ringkasan & Fitur Utama
 
 - **Penyusunan Pesan AI (3 Opsi):** Menghasilkan 3 opsi pesan berformat WhatsApp per prompt melalui `POST /api/generate` menggunakan Google Gemini (default `gemini-3.5-flash-lite`), dengan pengaturan nada (`Friendly`, `Casual`, `Professional`, `Persuasive`), bahasa (`Indonesian`, `English`), panjang (`Short`, `Medium`, `Long`), dan emoji (`A few`, `None`, `Many`).
-- **Profil Gaya & Distilasi Aturan Otomatis:** Buat profil gaya bernama dan hasilkan hingga 6 aturan gaya ringkas melalui `POST /api/distill` setelah profil memiliki minimal 10 pesan yang disetujui (`use_for_training = true` dengan status `ready`, `sent`, atau `archived`), dari maksimal 30 contoh terbaru.
+- **Profil Gaya & Distilasi Aturan Otomatis:** Buat profil gaya bernama dan hasilkan hingga 6 aturan gaya ringkas melalui `POST /api/distill` setelah profil memiliki minimal 10 pesan terkirim atau impor yang dicentang **Pakai untuk latihan**, dari maksimal 30 contoh terbaru. Jumlah **pesan disetujui** di tiap profil adalah semua pesan `sent` atau `imported` di dalamnya. **Lihat pesan** membuka Draf yang sudah disaring ke profil itu (Kontak punya tombol yang sama).
 - **Pencarian Pesan Serupa Secara Semantik (`pgvector`):** Mengindeks hingga 20 pesan disetujui yang belum memiliki embedding setiap kali menyusun pesan menggunakan `models/gemini-embedding-2` (768 dimensi) dan menjalankan RPC `match_messages` di Supabase untuk mengambil 5 kecocokan terdekat (memprioritaskan riwayat penerima yang sama), dengan fallback otomatis ke pesan terbaru jika embedding gagal.
-- **Impor Ekspor Chat & Anonimisasi Privasi:** Impor file ekspor chat WhatsApp `.txt` dari Android/iOS atau teks biasa berpemisah baris kosong (hingga 300 pesan terbaru), menyembunyikan nama pengirim/kustom (`[name]`), email (`[email]`), dan nomor telepon (`[number]`), serta mengekspor data pelatihan yang disetujui (non-impor) sebagai `chativa-training.jsonl`.
+- **Impor Ekspor Chat & Anonimisasi Privasi:** Impor file ekspor chat WhatsApp `.txt` dari Android/iOS atau teks biasa berpemisah baris kosong (hingga 300 pesan terbaru), menyembunyikan nama pengirim lain (`[name]`), email (`[email]`), dan nomor telepon (`[number]`), serta mengekspor data pelatihan yang disetujui (non-impor) sebagai `chativa-training.jsonl`.
 - **Kontak & Normalisasi Nomor E.164:** Simpan kontak beserta tag, catatan, dan riwayat pesan per kontak dengan `libphonenumber-js` untuk 7 kode negara bawaan (`ID +62`, `MY +60`, `SG +65`, `AU +61`, `IN +91`, `GB +44`, `US +1`).
-- **Variabel & CSV di Compose:** Aktifkan **Insert Variable** untuk mengetik tabel penerima (baris pertama judul kolom, mis. `phone,name,company`, lalu satu baris per orang), atau aktifkan juga **Upload CSV** untuk mengisi tabel dari berkas berpemisah koma atau titik koma. Maksimal 100 baris, dengan pemeriksaan nomor tidak valid/duplikat dan templat sesuai negara. Memilih profil gaya mengunci nada ke bawaan profil.
-- **Drafts:** Saring menurut status, kontak/nomor, dan profil gaya. Pilih gelembung pesan untuk menyunting, mengirim, menjadwalkan, menampilkan QR, mengubah status, atau menghapus.
-- **Beragam Mode Pengiriman & Penjadwalan:** Kirim manual via tautan `wa.me` dan kode QR otomatis (beralih ke salin clipboard jika teks hasil URL-encode melebihi 1.800 karakter), kirim langsung melalui gateway Baileys (`POST /api/whatsapp/send`, 1–4.096 karakter dengan klaim baris atomik untuk mencegah kirim ganda), atau jadwalkan pesan (`POST /api/schedule` dengan pintasan `+10m`, `+20m`, `+30m`, `+1h` atau waktu kustom) yang diproses oleh `/api/cron/send-scheduled` (hingga 25 pesan per eksekusi, jeda 3–8 detik antarpesan, batas aman 45 detik dalam `maxDuration` 60 detik).
+- **Variabel & CSV di Compose:** Tambahkan satu kolom **Nomor telepon** per negara untuk mencampur kode negara dalam satu batch. Atau aktifkan **Insert Variable** untuk mengetik tabel penerima (baris pertama judul kolom, mis. `phone,name,company`, lalu satu baris per orang), dan **Upload CSV** untuk mengisi tabel dari berkas berpemisah koma atau titik koma. Maksimal 100 baris, dengan pemeriksaan nomor tidak valid/duplikat dan templat sesuai negara. Memilih profil gaya mengunci nada ke bawaan profil.
+- **Drafts:** Saring menurut status (`draft`, `scheduled`, `sent`, `unscheduled`), kontak/nomor, dan profil gaya. Pilih gelembung pesan untuk menyunting, mengirim, menjadwalkan, menampilkan QR, menandai terkirim atau draf, atau menghapus. Tiap penerima dalam batch punya profil gaya dan centang latihan sendiri. Penyuntingan dikunci selama pengiriman, dan pada batch selama ada penerima yang terjadwal.
+- **Beragam Mode Pengiriman & Penjadwalan:** Kirim manual via tautan `wa.me` dan kode QR otomatis (beralih ke salin clipboard jika teks hasil URL-encode melebihi 1.800 karakter), kirim langsung melalui gateway Baileys (`POST /api/whatsapp/send`, 1–4.096 karakter dengan klaim baris atomik untuk mencegah kirim ganda), atau jadwalkan pesan (`POST /api/schedule` dengan pintasan `+10m`, `+20m`, `+30m`, `+1h` atau waktu kustom) yang diproses oleh `/api/cron/send-scheduled`.
+- **Jeda Anti-Spam:** Kiriman langsung dan terjadwal diberi jeda acak 60–90 detik. Pintasan waktu digeser ke slot kosong berikutnya dan memberi tahu selisihnya; waktu yang diketik sendiri di dalam jeda ditolak. Pesan terjadwal yang terlambat lebih dari 5 menit menjadi `unscheduled` dan tidak dikirim.
 - **Analitik & UI Dwibahasa:** Dilengkapi dasbor Ringkasan (jumlah draf, terkirim, rasio buka, rata-rata waktu menyusun di bawah 1 jam, dan tren rasio suntingan Levenshtein 8 minggu), indikator status gateway realtime (`/api/whatsapp/status`), pilihan bahasa UI Inggris/Indonesia, tema terang/gelap, serta autentikasi Supabase khusus undangan via `proxy.js`.
 
 ---
@@ -87,7 +88,9 @@ chativa/
 │   ├── api-user.js                       # Helper sesi cookie Supabase untuk API route
 │   ├── batch.js                          # Parser CSV, unduhan templat, pemeriksaan penerima, dan pengisi {{placeholder}}
 │   ├── chat.js                           # Parser ekspor chat WhatsApp Android/iOS dan penyamar nama
+│   ├── cooldown.js                       # Jeda kirim 60–90 detik dan pencarian slot kosong
 │   ├── gateway.js                        # Klien HTTP gateway Baileys (/send dan /health)
+│   ├── notice.js                         # Warna dan ikon tiap notifikasi
 │   ├── gemini.js                         # Wrapper REST API Gemini dan helper sesi
 │   ├── i18n.js                           # Kamus terjemahan UI Bahasa Inggris dan Bahasa Indonesia
 │   ├── outbox.js                         # Simpan/perbarui pesan, klaim atomik, dan kirim via gateway
@@ -99,7 +102,7 @@ chativa/
 │   ├── supabase.js                       # Factory klien Supabase SSR sisi browser
 │   ├── wa.js                             # Kode negara, normalisasi E.164, tautan wa.me, penyamaran PII
 │   ├── whatsapp-api.js                   # Klien lama Meta Cloud API (tersimpan bersama gateway.js)
-│   └── *.test.js                         # Pengujian unit Vitest untuk batch, chat, gateway, i18n, proxy, stats, wa
+│   └── *.test.js                         # Pengujian unit Vitest untuk batch, chat, cooldown, drafts, gateway, i18n, proxy, stats, wa
 ├── public/
 │   └── chativa.png                       # Logo merek yang ditampilkan di halaman login
 ├── supabase/
@@ -110,7 +113,8 @@ chativa/
 │   ├── step5.sql                         # Langkah 5: ekstensi pgvector, embedding 768-dim, RPC match_messages
 │   ├── step6.sql                         # Langkah 6: scheduled_at, wa_message_id, send_error, indeks jadwal
 │   ├── step7.sql                         # Langkah 7: status disederhanakan jadi draft, scheduled, sent
-│   └── step8.sql                         # Langkah 8: batch_id dan batch_pos untuk draf banyak penerima
+│   ├── step8.sql                         # Langkah 8: batch_id dan batch_pos untuk draf banyak penerima
+│   └── step9.sql                         # Langkah 9: status unscheduled, dispatched_at, indeks waktu kirim
 ├── .env.example                          # Template variabel lingkungan
 ├── .gitignore                            # Mengabaikan node_modules, .next, dan .env* (kecuali .env.example)
 ├── package.json                          # Skrip dan dependensi proyek
@@ -191,7 +195,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    5. `supabase/step5.sql` — mengaktifkan ekstensi `vector` (`pgvector`), menambahkan kolom `embedding vector(768)`, reset embedding saat diedit, serta fungsi RPC `match_messages`.
    6. `supabase/step6.sql` — *(wajib untuk kirim langsung & terjadwal)* menambahkan `scheduled_at`, `wa_message_id`, `send_error`, memperluas status (`scheduled`, `failed`), dan indeks parsial jadwal.
    7. `supabase/step7.sql` — menyederhanakan status menjadi `draft`, `scheduled`, dan `sent`.
-   8. `supabase/step8.sql` — *(wajib sebelum men-deploy versi ini)* menambahkan `batch_id` dan `batch_pos` agar penyimpanan banyak penerima tampil sebagai satu batch.
+   8. `supabase/step8.sql` — menambahkan `batch_id` dan `batch_pos` agar penyimpanan banyak penerima tampil sebagai satu batch.
+   9. `supabase/step9.sql` — *(wajib sebelum men-deploy versi ini)* mengizinkan status `unscheduled`, menambahkan `dispatched_at` untuk jeda kirim, dan dua indeks.
 
 2. **Atur autentikasi khusus undangan:**
    - Buka **Authentication → Sign In / Providers** (atau **Authentication → Settings**) dan matikan (*OFF*) opsi *"Allow new users to sign up"*.
@@ -329,7 +334,7 @@ Setelah menyimpan atau mengubah variabel apa pun, lakukan **Deployments → `...
 ### 3. Penjadwalan Otomatis (Cron)
 
 - `vercel.json` mengatur `0 0 * * *` (sekali sehari pukul 00:00 UTC) sesuai batas paket Vercel Hobby.
-- Untuk jadwal 10–60 menit, tingkatkan ke Vercel Pro dan ubah `schedule` di `vercel.json` menjadi `* * * * *`, atau gunakan penjadwal eksternal (seperti GitHub Actions atau `cron-job.org`) untuk memanggil `GET` atau `POST` ke `https://your-app.vercel.app/api/cron/send-scheduled` tiap 1–5 menit dengan header:
+- **Pesan terjadwal butuh cron yang berjalan tiap menit.** Pesan yang lewat lebih dari 5 menit ditandai `unscheduled` dan tidak dikirim, jadi jadwal harian saja akan menggugurkan hampir semua pesan terjadwal. Tingkatkan ke Vercel Pro dan ubah `schedule` di `vercel.json` menjadi `* * * * *`, atau gunakan penjadwal eksternal (seperti `cron-job.org`; jadwal GitHub Actions paling cepat tiap 5 menit dan sering terlambat) untuk memanggil `GET` atau `POST` ke `https://your-app.vercel.app/api/cron/send-scheduled` tiap menit dengan header:
 
 ```text
 Authorization: Bearer <CRON_SECRET>
@@ -419,4 +424,4 @@ Karena `auth/` diabaikan Git dan hanya tersimpan di Volume Railway, hapus dengan
 - **Lindungi `SUPABASE_SERVICE_ROLE_KEY`:** Kunci ini melewati Row Level Security (RLS) untuk pemrosesan cron latar belakang; jangan pernah mengimpor `lib/supabase-admin.js` di komponen sisi klien.
 - **Jangan tempel string QR mentah ke situs pihak ketiga:** Selalu buat gambar QR secara privat melalui route `/qr` di `wa-gateway` Anda sendiri (dilindungi `WA_GATEWAY_KEY`) atau gunakan fitur pairing code.
 - **Nonaktifkan pendaftaran mandiri di Supabase:** Chativa dirancang khusus undangan; matikan pendaftaran pengguna baru di Supabase Auth dan kelola akun penguji secara manual.
-- **Periksa pratinjau data pelatihan:** Impor chat secara otomatis menyamarkan email, nomor telepon, dan nama yang didaftarkan, tetapi tetap tinjau pratinjau di halaman **Training Data** sebelum mengimpor percakapan sensitif.
+- **Periksa pratinjau data pelatihan:** Impor chat secara otomatis menyamarkan email, nomor telepon, dan nama pengirim lain, tetapi tetap tinjau pratinjau di halaman **Training Data** sebelum mengimpor percakapan sensitif.
