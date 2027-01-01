@@ -1,25 +1,53 @@
 import { admin } from '../../../../lib/supabase-admin';
-import { deliver, claim } from '../../../../lib/outbox';
+import { deliver, claim, occupiedRows } from '../../../../lib/outbox';
+import { GRACE_WINDOW_MS, TIMEFRAME_ERROR, occupiedFrom, getActiveSendCooldown } from '../../../../lib/cooldown';
 export const maxDuration = 60;
+// A run may wait out a cooldown until this point, leaving time for the send itself.
+const WAIT_LIMIT_MS = 40000;
 async function run(req) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) return new Response('Unauthorized', { status: 401 });
   const sb = admin();
-  const now = () => new Date().toISOString();
-  const { data, error } = await sb.from('messages').select('id').eq('status', 'scheduled').lte('scheduled_at', now()).order('scheduled_at').limit(25);
-  if (error) return Response.json({ error: error.message }, { status: 500 });
-  const out = { processed: 0, sent: 0, failed: 0 };
+  const iso = (ms = Date.now()) => new Date(ms).toISOString();
   const start = Date.now();
-  for (const { id } of data) {
+  const out = { processed: 0, sent: 0, failed: 0, unscheduled: 0 };
+  // Messages whose window has passed are never sent late.
+  const missed = await sb.from('messages').update({ status: 'unscheduled', send_error: TIMEFRAME_ERROR })
+    .eq('status', 'scheduled').lt('scheduled_at', iso(start - GRACE_WINDOW_MS)).select('id');
+  if (missed.error) return Response.json({ error: missed.error.message }, { status: 500 });
+  out.unscheduled = missed.data.length;
+  const { data, error } = await sb.from('messages').select('id, user_id, scheduled_at').eq('status', 'scheduled').lte('scheduled_at', iso()).order('scheduled_at').limit(25);
+  if (error) return Response.json({ error: error.message }, { status: 500 });
+  for (const { id, user_id, scheduled_at } of data) {
     if (Date.now() - start > 45000) break;
+    const taken = await occupiedRows(sb, user_id);
+    if (taken.error) return Response.json({ error: taken.error.message }, { status: 500 });
+    // Personal number: one message per cooldown of 60 to 90 seconds.
+    const { remainingMs } = getActiveSendCooldown(occupiedFrom(taken.data).sent);
+    if (remainingMs) {
+      if (Date.now() - start + remainingMs > WAIT_LIMIT_MS) {
+        // Too long to wait here. If it would be too late by then, say so now; else the next run takes it.
+        if (Date.now() + remainingMs > Date.parse(scheduled_at) + GRACE_WINDOW_MS) {
+          const late = await sb.from('messages').update({ status: 'unscheduled', send_error: TIMEFRAME_ERROR }).eq('id', id).eq('status', 'scheduled').select('id');
+          out.unscheduled += late.data?.length || 0;
+        }
+        continue;
+      }
+      await new Promise((done) => setTimeout(done, remainingMs));
+    }
     // Atomic claim: an overlapping run, a cancel or a reschedule makes this match nothing.
-    const { data: row } = await sb.from('messages').update(claim).eq('id', id).eq('status', 'scheduled').lte('scheduled_at', now()).select().maybeSingle();
+    const { data: row } = await sb.from('messages').update(claim).eq('id', id).eq('status', 'scheduled').lte('scheduled_at', iso()).select().maybeSingle();
     if (!row) continue;
-    // Personal number: one at a time, 3 to 8 seconds apart.
-    if (out.processed) await new Promise((done) => setTimeout(done, 3000 + Math.random() * 5000));
+    // A "Send now" may have started at the same moment: hand the row back and let the next run take it.
+    const again = await occupiedRows(sb, user_id);
+    if (again.error || getActiveSendCooldown(occupiedFrom(again.data, id).sent).blocked) {
+      await sb.from('messages').update({ status: 'scheduled', send_error: null }).eq('id', id);
+      continue;
+    }
     out.processed++;
     const r = await deliver(sb, row);
     out[r.ok ? 'sent' : 'failed']++;
+    if (!r.ok) await sb.from('messages').update({ status: 'unscheduled' }).eq('id', id);
     // Gateway trouble: leave the rest scheduled for the next run.
     if ([401, 403, 502, 503, 504].includes(r.status)) break;
   }

@@ -8,7 +8,7 @@ import ResetButton from './ResetButton';
 
 export default function Training({ draft, setDraft, messages, profiles, reload, say }) {
   const { t, lang } = usePrefs();
-  const { raw, me, hide, profile, fileName, busy } = draft;
+  const { raw, me, profile, fileName, busy } = draft;
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const fileInput = useRef(null);
   // The browser empties a file input when the page is left, so put the chosen file back.
@@ -38,8 +38,9 @@ export default function Training({ draft, setDraft, messages, profiles, reload, 
   const senders = [...new Set(chat.map((m) => m.sender))];
   // Text without chat timestamps counts as your own messages, split on blank lines.
   const mine = chat.length ? chat.filter((m) => m.sender === me).map((m) => m.text) : raw.split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean);
-  const names = [...senders.filter((s) => s !== me), ...hide.split(',')];
-  const clean = mine.slice(-300).map((s) => anonymize(s, names));
+  // Other people in the chat, e-mail addresses and phone numbers are still masked.
+  const others = senders.filter((s) => s !== me);
+  const clean = mine.slice(-300).map((s) => anonymize(s, others));
 
   async function add() {
     set({ busy: true });
@@ -81,11 +82,6 @@ export default function Training({ draft, setDraft, messages, profiles, reload, 
         <option value="">{t('training.whichName')}</option>{senders.map((s) => <option key={s}>{s}</option>)}
       </select>
     </label></p>}
-    <div className="field-head">
-      <label htmlFor="training-hide">{t('training.hideLabel')}</label>
-      <ResetButton disabled={!hide} onReset={() => set({ hide: '' })} />
-    </div>
-    <p><input id="training-hide" placeholder={t('training.hidePlaceholder')} value={hide} onChange={(e) => set({ hide: e.target.value })} /></p>
     <p><label className="field-label">{t('training.importProfile')}
       <select value={profile} onChange={(e) => set({ profile: e.target.value })}>
         <option value="">{t(profiles.length ? 'training.chooseProfile' : 'training.addProfile')}</option>

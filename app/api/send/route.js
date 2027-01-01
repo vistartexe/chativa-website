@@ -1,12 +1,13 @@
 import { session, fail } from '../../../lib/api-user';
-import { put, deliver, claim } from '../../../lib/outbox';
+import { sendNow } from '../../../lib/outbox';
 import { isWhatsAppConfigured } from '../../../lib/whatsapp-api';
 export async function POST(req) {
   const sb = await session();
   if (!sb) return fail('Not signed in.', 401);
   if (!isWhatsAppConfigured()) return fail('WhatsApp Cloud API is not configured.', 503);
-  const { data, error } = await put(sb, await req.json(), claim);
-  if (error) return fail(error.message);
-  const r = await deliver(sb, data);
-  return r.ok ? Response.json({ id: data.id }) : Response.json({ id: data.id, error: r.error }, { status: 502 });
+  const sent = await sendNow(sb, await req.json());
+  if (sent.error) return fail(sent.error.message);
+  if (sent.retryAfterSec) return Response.json({ error: 'cooldown_active', retryAfterSec: sent.retryAfterSec }, { status: 429 });
+  const r = sent.result;
+  return r.ok ? Response.json({ id: sent.id }) : Response.json({ id: sent.id, error: r.error }, { status: 502 });
 }

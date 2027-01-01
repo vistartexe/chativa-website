@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { db } from '../lib/supabase';
-import { normalize, waLink, isLong, approved, formatContact, getPhoneFormatExamples } from '../lib/wa';
+import { waLink, isLong, approved, formatContact, getPhoneFormatExamples, collectPhones } from '../lib/wa';
 import PhoneInput from './PhoneInput';
 import Contacts from './Contacts';
 import Settings from './Settings';
@@ -17,7 +17,9 @@ import Overview from './Overview';
 import Guide from './Guide';
 import PageHeader from './PageHeader';
 import { formatDate, formatTime } from '../lib/date';
-import Icon from './Icons';
+import Icon, { ToneIcon, InfoCircleIcon } from './Icons';
+import { notice, noticeText, shortId } from '../lib/notice';
+import { GRACE_WINDOW_MS, TIMEFRAME_ERROR } from '../lib/cooldown';
 import { usePrefs } from './PrefsProvider';
 
 const choices = {
@@ -75,12 +77,16 @@ function BatchStatus({ items }) {
   </span>;
 }
 
-// items holds one message, or every message of a batch.
-function DraftModal({ items, names, profiles, changeMany, edit, reload, onClose, say }) {
+// items holds one message, or every message of a batch. siblings is the whole batch even when only one row is open.
+function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSendStart, onSendComplete, changeMany, edit, reload, onClose, say }) {
   const { t } = usePrefs();
   const m = items[0];
   const batch = items.length > 1;
   const ids = items.map((x) => x.id);
+  // Editing is locked while anything here is sending, while a batch has a schedule, and on a sent single message.
+  const lock = items.some((x) => sendingIds.has(x.id)) ? 'drafts.lockSending'
+    : siblings.length > 1 && siblings.some((x) => x.status === 'scheduled') ? 'drafts.lockScheduled'
+    : !batch && !m.imported && m.status === 'sent' ? 'drafts.lockSent' : null;
   // Decided on open: one shared text for the whole batch, or a personal text per recipient.
   const [uniform] = useState(() => items.every((x) => x.final_text === m.final_text));
   const [picked, setPicked] = useState(m.id);
@@ -117,19 +123,30 @@ function DraftModal({ items, names, profiles, changeMany, edit, reload, onClose,
   });
   const remove = async () => {
     if (!confirm(batch ? t('drafts.confirmDeleteBatch', { n: items.length }) : t('drafts.confirmDelete'))) return;
-    if (!await changeMany(ids)) return;
-    say(batch ? ['note.batchDeleted', { n: items.length }] : 'note.deleted');
-    onClose();
+    if (await changeMany(ids)) onClose();
   };
+  const markSent = (x) => changeMany([x.id], { status: 'sent', sent_at: new Date().toISOString(), scheduled_at: null, send_error: null });
+  const markDraft = (x) => changeMany([x.id], { status: 'draft', sent_at: null, scheduled_at: null, send_error: null });
   const delivery = (x) => <Send say={say} phone={x.phone_e164} text={textOf(x)}
-    extra={<><span className="action-sep" /><button onClick={() => changeMany([x.id], { status: 'sent' })}>{t('common.markSent')}</button></>}
-    direct={{ schedule: true, body: { messageId: x.id, text: textOf(x) }, status: x.status, at: x.scheduled_at, error: x.send_error, onDone: reload }} />;
+    extra={<><span className="action-sep" />{x.status === 'sent'
+      ? <button disabled={sendingIds.has(x.id)} onClick={() => markDraft(x)}>{t('common.markDraft')}</button>
+      : <button disabled={sendingIds.has(x.id)} onClick={() => markSent(x)}>{t('common.markSent')}</button>}</>}
+    direct={{ schedule: true, body: { messageId: x.id, text: textOf(x) }, status: x.status, at: x.scheduled_at, error: x.send_error,
+      rows, onDone: reload, onSendStart, onSendComplete }} />;
+  const profileSelect = (x, targets) => <label className="field-label">{t('common.styleProfile')}
+    <select aria-label={t('drafts.profileFor')} value={x.style_profile_id || ''} onChange={(e) => changeMany(targets, { style_profile_id: e.target.value || null })}>
+      <option value="">{t('common.noProfile')}</option>
+      {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+    </select>
+  </label>;
+  const trainBox = (x, targets) => <label><input type="checkbox" checked={Boolean(x.use_for_training)} onChange={(e) => changeMany(targets, { use_for_training: e.target.checked })} /> {t('common.useForTraining')}</label>;
   const status = m.imported ? 'imported' : m.status;
   return <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
     <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="draft-title">
       <div className="modal-head">
         <div className="modal-title">
           <h3 id="draft-title">{batch ? t('drafts.batchTitle', { n: items.length }) : m.imported ? t('training.saved') : formatContact(names[m.phone_e164], m.phone_e164)}</h3>
+          {!batch && <span className="message-id">#{shortId(m.id)}</span>}
           {batch ? <BatchStatus items={items} /> : <b className={`status-pill is-${status}`}>{t(`status.${status}`)}</b>}
         </div>
         <button type="button" className="modal-close" autoFocus aria-label={t('common.close')} title={t('common.close')} onClick={close}>×</button>
@@ -142,9 +159,11 @@ function DraftModal({ items, names, profiles, changeMany, edit, reload, onClose,
           </select>
         </label>}
       </div>
-      <div className="compose-edit-wrap">
+      {lock && <p className="alert tone-warning" id="edit-lock"><InfoCircleIcon /><span>{t(lock)}</span></p>}
+      <div className={lock ? 'compose-edit-wrap is-locked' : 'compose-edit-wrap'}>
         {/* Enter and Shift+Enter both add a line; neither reaches a dialog or button handler. */}
-        <textarea aria-label={t('drafts.message')} value={textOf(current)} onChange={(e) => write(e.target.value)} onBlur={commit}
+        <textarea aria-label={t('drafts.message')} aria-describedby={lock ? 'edit-lock' : undefined} disabled={!!lock}
+          value={textOf(current)} onChange={(e) => write(e.target.value)} onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()} />
       </div>
       <span className="field-head">{t('compose.preview')}</span>
@@ -152,26 +171,38 @@ function DraftModal({ items, names, profiles, changeMany, edit, reload, onClose,
       {!m.imported && (batch ? <div className="batch-recipients-list">
         {items.map((x, i) => <div className="batch-recipient-block" key={x.id}>
           <div className="batch-recipient-head">
-            <span className="batch-recipient-name">{i + 1}. {formatContact(names[x.phone_e164], x.phone_e164)}</span>
+            <span className="batch-recipient-name">{i + 1}. {formatContact(names[x.phone_e164], x.phone_e164)} <span className="message-id">#{shortId(x.id)}</span></span>
             <b className={`status-pill is-${x.status}`}>{t(`status.${x.status}`)}</b>
           </div>
           {delivery(x)}
+          <div className="batch-recipient-meta">{profileSelect(x, [x.id])}{trainBox(x, [x.id])}</div>
         </div>)}
       </div> : delivery(m))}
-      <div className="row">
-        <label className="field-label">{t('common.styleProfile')}
-          <select aria-label={t('drafts.profileFor')} value={m.style_profile_id || ''} onChange={(e) => changeMany(ids, { style_profile_id: e.target.value || null })}>
-            <option value="">{t('common.noProfile')}</option>
-            {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </label>
-        <label><input type="checkbox" checked={items.every((x) => x.use_for_training)} onChange={(e) => changeMany(ids, { use_for_training: e.target.checked })} /> {t('common.useForTraining')}</label>
-      </div>
+      {!batch && <div className="row">{profileSelect(m, ids)}{trainBox(m, ids)}</div>}
       <div className="row modal-danger">
         <button className="btn-danger" onClick={remove}>{t('common.delete')}</button>
       </div>
     </div>
   </div>;
+}
+
+function Toast({ toast, onGone }) {
+  const { t } = usePrefs();
+  const [exiting, setExiting] = useState(false);
+  useEffect(() => {
+    const out = setTimeout(() => setExiting(true), 4750);
+    const end = setTimeout(() => onGone(toast.id), 5000);
+    return () => { clearTimeout(out); clearTimeout(end); };
+  }, []);
+  return <div className={`toast tone-${toast.tone}${exiting ? ' is-exiting' : ''}`}><ToneIcon tone={toast.tone} /><span>{noticeText(t, toast)}</span></div>;
+}
+
+// A warning or result shown under "Write 3 options".
+function ComposeAlert({ alert }) {
+  const { t } = usePrefs();
+  return <p className={`alert tone-${alert.tone}${alert.msg === 'compose.csvEmpty' ? ' var-table-note' : ''}`}>
+    <ToneIcon tone={alert.tone} /><span>{noticeText(t, alert)}</span>
+  </p>;
 }
 
 export default function Dashboard() {
@@ -180,7 +211,28 @@ export default function Dashboard() {
   const [email, setEmail] = useState('');
   useEffect(() => { db().auth.getUser().then(({ data }) => setEmail(data.user?.email || '')); }, []);
   const [tab, setTab] = useState('Compose');
-  const [form, setForm] = useState({ numbers: '', profile: '', prompt: '', incoming: '', tone: 'Friendly', language: 'Indonesian', length: 'Short', emoji: 'A few' });
+  // Settings registers here, so unsaved changes are not lost by leaving the page.
+  const settingsGuard = useRef(null);
+  const [pendingTab, setPendingTab] = useState(null);
+  const signOut = async () => { await db().auth.signOut(); location.assign('/login'); };
+  // setTimeout lets Settings drop its "unsaved" page-close warning first.
+  const go = (next) => (next === 'signOut' ? setTimeout(signOut, 0) : setTab(next));
+  const navigateToTab = (next) => {
+    if (tab === 'Settings' && next !== 'Settings' && settingsGuard.current?.isDirty) return setPendingTab(next);
+    go(next);
+  };
+  const saveAndLeave = async () => {
+    const next = pendingTab;
+    const ok = await settingsGuard.current?.save();
+    setPendingTab(null);
+    if (ok) go(next);
+  };
+  const discardAndLeave = () => {
+    settingsGuard.current?.discard();
+    go(pendingTab);
+    setPendingTab(null);
+  };
+  const [form, setForm] = useState({ profile: '', prompt: '', incoming: '', tone: 'Friendly', language: 'Indonesian', length: 'Short', emoji: 'A few' });
   const [options, setOptions] = useState([]);
   const [editedOptions, setEditedOptions] = useState([]);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -199,73 +251,68 @@ export default function Dashboard() {
   const [sort, setSort] = useState('desc');
   // { type: 'single', id, source } or { type: 'batch', batchId, source }
   const [activeModal, setActiveModal] = useState(null);
-  const activeModalRef = useRef(null);
-  activeModalRef.current = activeModal;
   const opener = useRef(null);
   useEffect(() => { if (!activeModal) opener.current?.focus(); }, [activeModal]);
   // Typed input on these pages lives here so it survives switching tabs.
   const [contactsDraft, setContactsDraft] = useState({ form: { display_name: '', phone_e164: '', tags: '', notes: '' }, picked: '' });
   const [profilesDraft, setProfilesDraft] = useState({ name: '', tone: choices.tone[0] });
-  const [trainingDraft, setTrainingDraft] = useState({ raw: '', me: '', hide: '', profile: '', fileName: '', file: null, busy: false });
-  const [toast, setToast] = useState(null);
+  const [trainingDraft, setTrainingDraft] = useState({ raw: '', me: '', profile: '', fileName: '', file: null, busy: false });
+  const [toasts, setToasts] = useState([]);
   const [logsByPage, setLogsByPage] = useState({ Compose: [], Drafts: [] });
   const tabRef = useRef(tab);
   tabRef.current = tab;
   const seq = useRef(0);
-  // Only Compose and Drafts keep logs; messages from other pages just show as a toast.
-  const log = (msg, level, page = tab) => {
-    const id = ++seq.current;
-    if (page === 'Compose' || page === 'Drafts') {
-      setLogsByPage((all) => ({ ...all, [page]: [{ id, time: Date.now(), level, msg }, ...all[page]].slice(0, 200) }));
-    }
-    return id;
+  // Shows a toast. Only Compose and Drafts keep logs. Safe to call from the polling timer.
+  const say = (input, page = tabRef.current) => {
+    if (!input) return;
+    const entry = { ...notice(input), id: ++seq.current, time: Date.now() };
+    if (page === 'Compose' || page === 'Drafts') setLogsByPage((all) => ({ ...all, [page]: [entry, ...all[page]].slice(0, 200) }));
+    setToasts((list) => [...list, entry].slice(-3));
+    return entry;
   };
-  const setNote = (msg, page = tab) => {
-    if (!msg) return setToast(null);
-    const level = / |noServer|bad|invalid|fail|need|duplicate|blocked|wait|already|nothing/i.test([].concat(msg)[0]) ? 'error' : 'success';
-    setToast({ id: log(msg, level, page), msg, level });
-  };
-  useEffect(() => {
-    if (!toast?.id) return;
-    const out = setTimeout(() => setToast((x) => x && { ...x, exiting: true }), 4750);
-    const end = setTimeout(() => setToast(null), 5000);
-    return () => { clearTimeout(out); clearTimeout(end); };
-  }, [toast?.id]);
+  const dropToast = (id) => setToasts((list) => list.filter((x) => x.id !== id));
+  // The latest result shown under "Write 3 options".
+  const [alert, setAlert] = useState(null);
+  const compose = (input) => setAlert(say(input, 'Compose'));
   const [busy, setBusy] = useState(false);
   const [train, setTrain] = useState(true);
   const [contacts, setContacts] = useState([]);
   const [prefs, setPrefs] = useState({ country: 'ID', tone: 'Friendly', language: 'Indonesian', length: 'Short', emoji: 'A few' });
-  const [composeCountry, setComposeCountry] = useState(prefs.country);
-  useEffect(() => setComposeCountry(prefs.country), [prefs.country]);
+  const [phoneRows, setPhoneRows] = useState([{ id: 'phone-row-1', country: prefs.country, value: '' }]);
+  // A new default country applies to the rows nothing has been typed in.
+  useEffect(() => setPhoneRows((list) => list.map((r) => r.value ? r : { ...r, country: prefs.country })), [prefs.country]);
+  const setPhoneRow = (id, patch) => setPhoneRows((list) => list.map((r) => r.id === id ? { ...r, ...patch } : r));
+  const addPhoneRow = () => setPhoneRows((list) => [...list, { id: crypto.randomUUID(), country: prefs.country, value: '' }]);
+  const removePhoneRow = (id) => setPhoneRows((list) => list.filter((r) => r.id !== id));
   const started = useRef(0);
   const names = Object.fromEntries(contacts.map((c) => [c.phone_e164, c.display_name]));
   const apply = ({ user_id, ...p }) => { setPrefs(p); const { country, ...rest } = p; setForm((f) => ({ ...f, ...rest })); };
   const loadContacts = async () => {
     const { data, error } = await db().from('contacts').select('*').order('display_name');
-    if (error) setNote(error.message); else setContacts(data);
+    if (error) say(error.message); else setContacts(data);
     load();
   };
   useEffect(() => {
     loadContacts();
-    db().from('user_settings').select('*').maybeSingle().then(({ data, error }) => { if (error) setNote(error.message); else if (data) apply(data); });
+    db().from('user_settings').select('*').maybeSingle().then(({ data, error }) => { if (error) say(error.message); else if (data) apply(data); });
   }, []);
   const [profiles, setProfiles] = useState([]);
   const tried = useRef(new Set());
   const loadProfiles = async () => {
     const { data, error } = await db().from('style_profiles').select('*').order('name');
-    if (error) return setNote(error.message);
+    if (error) return say(error.message);
     setProfiles(data);
     setForm((f) => data.some((p) => p.id === f.profile) ? f : { ...f, profile: '' });
     load();
   };
   async function distill(id) {
-    setNote('note.writingRules');
+    say('note.writingRules');
     try {
       const r = await fetch('/api/distill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
       const d = await r.json();
-      setNote(r.ok ? 'note.rulesUpdated' : d.error);
+      say(r.ok ? 'profiles.rewritten' : d.error);
       if (r.ok) loadProfiles();
-    } catch { setNote('common.noServer'); }
+    } catch { say('common.noServer'); }
   }
   useEffect(() => { loadProfiles(); }, []);
   useEffect(() => {
@@ -273,11 +320,17 @@ export default function Dashboard() {
     if (p) { tried.current.add(p.id); distill(p.id); }
   }, [rows, profiles]);
   const made = useRef({});
+  // Messages last seen as scheduled, to report when the scheduler sends or drops one.
+  const watched = useRef(new Set());
+  const loadSeq = useRef(0);
+  const [sendingIds, setSendingIds] = useState(() => new Set());
+  const onSendStart = (id) => { watched.current.delete(id); setSendingIds((set) => new Set(set).add(id)); };
+  const onSendComplete = (id) => setSendingIds((set) => { const next = new Set(set); next.delete(id); return next; });
   const landed = useRef(false);
   useEffect(() => {
     const refresh = () => {
-      // Not while the pop-up is open, so a poll cannot undo an edit in progress.
-      if (!document.hidden && !activeModalRef.current && document.activeElement?.tagName !== 'TEXTAREA') load();
+      // Not while typing, so a poll cannot undo an edit in progress.
+      if (!document.hidden && document.activeElement?.tagName !== 'TEXTAREA') load();
     };
     const timer = setInterval(refresh, 30000);
     document.addEventListener('visibilitychange', refresh);
@@ -286,9 +339,8 @@ export default function Dashboard() {
       document.removeEventListener('visibilitychange', refresh);
     };
   }, []);
-  const raw = form.numbers.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
-  const phones = [...new Set(raw.map((n) => normalize(n, composeCountry)).filter(Boolean))];
-  const bad = raw.filter((n) => !normalize(n, composeCountry));
+  const { phones, bad } = collectPhones(phoneRows);
+  const composeCountry = phoneRows[0].country;
   const variables = useVariables ? headerVariables(variablesInput) : [];
   const table = useVariables ? parseCsv(variablesInput) : [];
   const tableActive = table.length > 0;
@@ -305,24 +357,46 @@ export default function Dashboard() {
   const field = (k, label) => ({ id: `compose-${k}`, value: form[k], 'aria-label': label, onChange: (e) => { started.current ||= Date.now(); setForm({ ...form, [k]: e.target.value }); } });
 
   async function load() {
-    const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, created_at, opened_at, sent_at, compose_duration_ms, scheduled_at, wa_message_id, send_error, batch_id, batch_pos').order('created_at', { ascending: false });
-    if (error) setNote(error.message, tabRef.current); else {
-      setRows(data);
-      if (!landed.current) { landed.current = true; if (!data.length) setTab('Guide'); }
+    const call = ++loadSeq.current;
+    const report = (key, id) => say([key, { id: shortId(id) }], 'Drafts');
+    // First mark any scheduled message whose time passed without sending, so the list read below is current.
+    // The filters mean only one of several overlapping loads gets, and reports, each message.
+    const { data: gone, error: failed } = await db().from('messages').update({ status: 'unscheduled', send_error: TIMEFRAME_ERROR })
+      .eq('status', 'scheduled').lt('scheduled_at', new Date(Date.now() - GRACE_WINDOW_MS).toISOString()).select('id');
+    if (failed) say(failed.message, 'Drafts');
+    for (const { id } of gone || []) {
+      watched.current.delete(id);
+      report('note.unscheduled', id);
     }
+    const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, created_at, opened_at, sent_at, dispatched_at, compose_duration_ms, scheduled_at, wa_message_id, send_error, batch_id, batch_pos').order('created_at', { ascending: false });
+    if (error) return say(error.message);
+    // An older answer that arrives late must not overwrite a newer one.
+    if (call !== loadSeq.current) return;
+    for (const m of data) {
+      if (m.status === 'scheduled') watched.current.add(m.id);
+      // While the scheduler is sending, the row reads as a draft for a moment: keep watching.
+      else if (watched.current.has(m.id) && m.send_error !== 'sending') {
+        watched.current.delete(m.id);
+        if (m.status === 'sent') report('note.sent', m.id);
+        if (m.status === 'unscheduled') report('note.unscheduled', m.id);
+      }
+    }
+    setRows(data);
+    if (!landed.current) { landed.current = true; if (!data.length) setTab('Guide'); }
   }
 
   async function generate() {
-    warnings.forEach((w) => log(w, 'error', 'Compose'));
+    setAlert(null);
+    warnings.forEach((w) => say(w, 'Compose'));
+    if (!form.prompt.trim()) return compose({ tone: 'warning', field: 'field.prompt', text: 'Write what the message should say.' });
     setOptions([]); setEditedOptions([]); setActiveIdx(0); made.current = {};
-    setBusy(true); setNote('');
-    const note = (msg) => setNote(msg, 'Compose');
+    setBusy(true);
     try {
-      const r = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, tone, numbers: undefined, phone: !tableActive && phones.length === 1 ? phones[0] : null, variables: variables.length ? variables : undefined }) });
+      const r = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, tone, phone: !tableActive && phones.length === 1 ? phones[0] : null, variables: variables.length ? variables : undefined }) });
       const d = await r.json();
-      if (!r.ok) return note(d.error);
+      if (!r.ok) return compose(d.error);
       setOptions(d.options); setEditedOptions(d.options);
-    } catch { note('common.noServer'); }
+    } catch { compose('common.noServer'); }
     finally { setBusy(false); }
   }
   const updateActiveText = (value) => setEditedOptions((prev) => prev.map((item, i) => (i === activeIdx ? value : item)));
@@ -356,10 +430,12 @@ export default function Dashboard() {
   }
 
   async function save() {
-    warnings.forEach((w) => log(w, 'error', 'Compose'));
+    setAlert(null);
+    warnings.forEach((w) => say(w, 'Compose'));
+    if (!targets.length) return compose({ field: tableActive ? 'field.variableTable' : 'field.numbers', text: 'compose.needNumber' });
     // A message already saved from here is not added again.
     const fresh = targets.filter((x) => !made.current[x.phone + x.text]);
-    if (!fresh.length) return setNote('note.already', 'Compose');
+    if (!fresh.length) return compose('note.already');
     setSaving(true);
     const batchId = fresh.length > 1 ? crypto.randomUUID() : null;
     const { data, error } = await db().from('messages').insert(fresh.map((x, i) => ({
@@ -370,21 +446,27 @@ export default function Dashboard() {
     data?.forEach((m) => { made.current[m.phone_e164 + m.final_text] = m.id; });
     if (!error) started.current = 0;
     setSaving(false);
-    setNote(error ? error.message : fresh.length === 1 ? 'note.draftSaved' : ['note.draftsSaved', { n: fresh.length }], 'Compose');
+    compose(error ? error.message : fresh.length === 1 ? 'note.draftSaved' : ['note.batchSaved', { n: fresh.length }]);
     load();
   }
   // Updates the rows, or deletes them when there is no patch.
   async function changeMany(ids, patch) {
+    // What the user does here is reported here, not again by the next poll.
+    if (!patch || patch.status) ids.forEach((id) => watched.current.delete(id));
+    if (patch) setRows((list) => list.map((r) => ids.includes(r.id) ? { ...r, ...patch } : r));
     const q = db().from('messages');
     const { error } = await (patch ? q.update(patch) : q.delete()).in('id', ids);
-    if (error) setNote(error.message);
+    const key = !patch ? 'note.deleted' : patch.status === 'sent' ? 'note.sent' : 'final_text' in patch ? 'note.edited' : null;
+    if (error) say(error.message, 'Drafts');
+    else if (key) ids.forEach((id) => say([key, { id: shortId(id) }], 'Drafts'));
     load();
     return !error;
   }
   const change = (id, patch) => changeMany([id], patch);
   const editRows = (ids, final_text) => setRows((list) => list.map((r) => ids.includes(r.id) ? { ...r, final_text } : r));
   const own = rows.filter((m) => !m.imported);
-  const numbers = [...new Set(own.map((m) => m.phone_e164))];
+  // A contact picked with "Show messages" stays picked even with no messages yet.
+  const numbers = [...new Set([...own.map((m) => m.phone_e164), ...contacts.filter((c) => c.phone_e164 === phoneFilter).map((c) => c.phone_e164)])];
   // A filter whose number or profile has since gone falls back to All.
   const byPhone = numbers.includes(phoneFilter) ? phoneFilter : 'all';
   const byProfile = profiles.some((p) => p.id === profileFilter) ? profileFilter : 'all';
@@ -392,30 +474,38 @@ export default function Dashboard() {
   const shown = groupDrafts(own).filter((g) => (filter === 'all' || g.items.some((m) => m.status === filter))
     && (byPhone === 'all' || g.items.some((m) => m.phone_e164 === byPhone))
     && (byProfile === 'all' || g.items.some((m) => m.style_profile_id === byProfile)));
+  const showMessages = ({ phone = 'all', profile = 'all' }) => {
+    setFilter('all'); setPhoneFilter(phone); setProfileFilter(profile);
+    navigateToTab('Drafts');
+  };
   const modalItems = !activeModal ? []
     : activeModal.type === 'batch' ? batchItems(rows, activeModal.batchId)
     : rows.filter((m) => m.id === activeModal.id);
   // Never leave the page locked behind a pop-up whose messages are gone.
   useEffect(() => { if (activeModal && !modalItems.length) setActiveModal(null); }, [activeModal, modalItems.length]);
+  const modalBatch = modalItems[0]?.batch_id;
   const hasRightPanel = tab === 'Compose' || tab === 'Drafts' || tab === 'Training Data';
   const pageLogs = logsByPage[tab] || [];
   const list = (v) => v.map((x) => `{{${x}}}`).join(', ');
+  const warn = (field, text) => ({ tone: 'warning', field, text });
   const warnings = [
-    !tableActive && bad.length > 0 && t('compose.badNumbers', { list: bad.join(', ') }),
-    useVariables && (variablesInput.trim() || fileName) && !tableActive && t('compose.csvEmpty'),
-    tableActive && !('phone' in table[0]) && t('compose.needPhone'),
-    table.length > MAX_ROWS && t('compose.csvLimit', { n: table.length }),
-    noColumn.length > 0 && t('compose.missingColumns', { list: list(noColumn) }),
-    ...(tableActive ? people.filter((r) => r.problem).map((r) => t('compose.row', { n: r.line, problem: t(`compose.${r.problem}`, { fields: r.missing.join(', ') }) })) : []),
-    options.length > 0 && unfilled.length > 0 && t('compose.unfilled', { list: list(unfilled) }),
+    ...(tableActive ? [] : bad.map(({ row, list: wrong }) => warn(row > 1 ? ['field.numbersN', { n: row }] : 'field.numbers', ['compose.badNumbers', { list: wrong.join(', ') }]))),
+    useVariables && (variablesInput.trim() || fileName) && !tableActive && warn('field.variableTable', 'compose.csvEmpty'),
+    tableActive && !('phone' in table[0]) && warn('field.variableTable', 'compose.needPhone'),
+    table.length > MAX_ROWS && warn(fileName ? 'field.csv' : 'field.variableTable', ['compose.csvLimit', { n: table.length }]),
+    noColumn.length > 0 && warn('field.variableTable', ['compose.missingColumns', { list: list(noColumn) }]),
+    ...(tableActive ? people.filter((r) => r.problem).map((r) => warn('field.variableTable', ['compose.row', { n: r.line, problem: t(`compose.${r.problem}`, { fields: r.missing.join(', ') }) }])) : []),
+    options.length > 0 && unfilled.length > 0 && warn('field.insertVariable', ['compose.unfilled', { list: list(unfilled) }]),
   ].filter(Boolean);
-  const warnBox = warnings.length > 0 && <div className="compose-warnings">{warnings.map((w, i) => <p key={i}>{w}</p>)}</div>;
+  // A result is dropped once what it complained about is fixed.
+  const fixed = alert && ((alert.field === 'field.prompt' && form.prompt.trim()) || (alert.msg === 'compose.needNumber' && targets.length));
+  const alerts = [...warnings.map(notice), ...(alert && !fixed ? [alert] : [])];
   const day = (m) => formatDate(m.created_at, lang);
   const ordered = sort === 'desc' ? shown : [...shown].reverse();
 
   return <>
-    <div role="status" aria-live="polite">{toast && <div key={toast.id} className={`toast is-${toast.level}${toast.exiting ? ' is-exiting' : ''}`}>{t(...[].concat(toast.msg))}</div>}</div>
-    <div className="shell" inert={modalItems.length > 0}>
+    <div role="status" aria-live="polite" className="toast-stack">{toasts.map((x) => <Toast key={x.id} toast={x} onGone={dropToast} />)}</div>
+    <div className="shell" inert={modalItems.length > 0 || !!pendingTab}>
       <aside id="sidebar">
         <div className="side-head">
           <div className="brand">
@@ -437,13 +527,13 @@ export default function Dashboard() {
           {Object.entries(groups).map(([group, pages]) => <Fragment key={group}>
             <p className="nav-group-label"><span className="label">{t(`group.${group}`)}</span></p>
             {pages.map((p) => <button key={p} className="nav-item" title={collapsed ? t(`page.${p}`) : undefined} aria-current={tab === p ? 'page' : undefined} onClick={() => {
-              setTab(p);
+              navigateToTab(p);
               if (window.matchMedia('(max-width: 700px)').matches) setRail('collapsed');
             }}>
               <Icon name={p} /><span className="label">{t(`page.${p}`)}</span>
             </button>)}
           </Fragment>)}
-          <button className="nav-item" title={collapsed ? t('nav.signOut') : undefined} onClick={async () => { await db().auth.signOut(); location.assign('/login'); }}>
+          <button className="nav-item" title={collapsed ? t('nav.signOut') : undefined} onClick={() => navigateToTab('signOut')}>
             <Icon name="signOut" /><span className="label">{t('nav.signOut')}</span>
           </button>
         </nav>
@@ -468,12 +558,21 @@ export default function Dashboard() {
           <p className="hint">{t('compose.uploadCsvNote')}</p>
           <div className="compose-or-divider"><span>{t('common.or')}</span></div>
         </>}
-        <div className="field-head">
-          <label htmlFor="compose-numbers">{t('compose.numbersLabel')}</label>
-          <ResetButton disabled={!form.numbers} onReset={() => setField('numbers', '')} />
+        <div className="phone-rows-stack">
+          {phoneRows.map((row, i) => <div className="phone-row" key={row.id}>
+            <div className="field-head">
+              <label htmlFor={`compose-numbers-${row.id}`}>{t('compose.numbersLabel')}{i > 0 && ` #${i + 1}`}</label>
+              {i === 0
+                ? <ResetButton disabled={!row.value} onReset={() => setPhoneRow(row.id, { value: '' })} />
+                : <button type="button" className="phone-row-remove" onClick={() => removePhoneRow(row.id)}>× {t('compose.removePhones')}</button>}
+            </div>
+            <PhoneInput id={`compose-numbers-${row.id}`} country={row.country} onCountryChange={(country) => setPhoneRow(row.id, { country })}
+              disabled={tableActive} placeholder={t('compose.numbers')} aria-label={`${t('compose.numbers')}${i > 0 ? ` #${i + 1}` : ''}`}
+              value={row.value} onChange={(e) => { started.current ||= Date.now(); setPhoneRow(row.id, { value: e.target.value }); }} />
+            <p className="hint">{tableActive ? t('compose.csvWins') : t('compose.numbersHint', getPhoneFormatExamples(row.country))}</p>
+          </div>)}
+          <button type="button" className="btn-secondary add-phones" disabled={tableActive} onClick={addPhoneRow}>+ {t('compose.addPhones')}</button>
         </div>
-        <PhoneInput country={composeCountry} onCountryChange={setComposeCountry} disabled={tableActive} placeholder={t('compose.numbers')} {...field('numbers', t('compose.numbers'))} />
-        <p className="hint">{tableActive ? t('compose.csvWins') : t('compose.numbersHint', getPhoneFormatExamples(composeCountry))}</p>
         <div className="field-head">
           <label htmlFor="compose-prompt">{t('common.goal')}</label>
           <ResetButton disabled={!form.prompt} onReset={() => setField('prompt', '')} />
@@ -488,7 +587,7 @@ export default function Dashboard() {
             onChange={(e) => { started.current ||= Date.now(); setVariablesInput(e.target.value); }} /></p>
           <p className="hint">{t('compose.variablesHint')}{useCsv && ` ${t('compose.variablesCsvHint')}`}</p>
           {(variablesInput.trim() || fileName) && <div role="status">
-            <p className="hint">{tableActive ? t('compose.csvSummary', { n: validPeople.length }) : t('compose.csvEmpty')}</p>
+            <p className="hint var-table-note">{tableActive ? t('compose.csvSummary', { n: validPeople.length }) : t('compose.csvEmpty')}</p>
           </div>}
         </>}
         <div className="field-head">
@@ -513,7 +612,7 @@ export default function Dashboard() {
           </label>
         </div>
         <button type="button" className="compose-generate-btn" onClick={generate} disabled={busy}>{t(busy ? 'common.writing' : 'compose.write')}</button>
-        {!options.length && warnBox}
+        <div className="compose-alerts">{alerts.map((a, i) => <ComposeAlert key={i} alert={a} />)}</div>
         {options.length > 0 && <>
           <div className="segmented options-slider" style={{ '--count': options.length, '--active': activeIdx }}>
             {options.map((o, i) => <button key={i} type="button" aria-pressed={activeIdx === i} onClick={() => setActiveIdx(i)}>{t('compose.option', { n: i + 1 })}</button>)}
@@ -529,9 +628,8 @@ export default function Dashboard() {
             <span className="compose-compare-label">{t('compose.preview')}</span>
             <div className="bubble"><div className="preview">{format(text)}</div></div>
           </div>
-          {warnBox}
           <div className="compose-save-row">
-            <button type="button" disabled={saving || !targets.length || !text.trim()} onClick={save}>{t('common.save')}</button>
+            <button type="button" disabled={saving || !text.trim()} onClick={save}>{t('common.save')}</button>
             <label><input type="checkbox" checked={train} onChange={(e) => setTrain(e.target.checked)} /> {t('common.useForTraining')}</label>
           </div>
         </>}
@@ -539,7 +637,7 @@ export default function Dashboard() {
         <div className="drafts-filters">
           <label>{t('drafts.filterStatus')}
             <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-              {['all', 'draft', 'scheduled', 'sent'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
+              {['all', 'draft', 'scheduled', 'sent', 'unscheduled'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
             </select>
           </label>
           <label>{t('drafts.filterContact')}
@@ -560,7 +658,7 @@ export default function Dashboard() {
             </select>
           </label>
         </div>
-        {!own.length ? <p><span>{t('drafts.empty')}</span><button className="inline-action" onClick={() => setTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>
+        {!own.length ? <p><span>{t('drafts.empty')}</span><button className="inline-action" onClick={() => navigateToTab('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>
           : !shown.length && <p>{t('drafts.noMatch')}</p>}
         {ordered.map((g, i) => <Fragment key={g.key}>
           {(!i || day(ordered[i - 1]) !== day(g)) && <div className="drafts-date-divider">{day(g)}</div>}
@@ -569,29 +667,41 @@ export default function Dashboard() {
           <span className="bubble-time">{t('drafts.madeOn', { time: formatTime(g.created_at, lang) })}</span>
           <span className="preview">{format(g.items[0].final_text)}</span>
           <span className="draft-meta">
-            <span>{g.isBatch ? formatBatchRecipients(g.items, names, t) : formatContact(names[g.items[0].phone_e164], g.items[0].phone_e164)}</span>
+            <span>{g.isBatch ? formatBatchRecipients(g.items, names, t) : <>{formatContact(names[g.items[0].phone_e164], g.items[0].phone_e164)} <span className="message-id">#{shortId(g.items[0].id)}</span></>}</span>
             {g.isBatch ? <BatchStatus items={g.items} /> : <b className={`status-pill is-${g.items[0].status}`}>{t(`status.${g.items[0].status}`)}</b>}
           </span>
         </button>
         </Fragment>)}
-      </> : tab === 'Contacts' ? <Contacts draft={contactsDraft} setDraft={setContactsDraft} contacts={contacts} country={prefs.country} reload={loadContacts} say={setNote} go={setTab} />
-      : tab === 'Settings' ? <Settings key={JSON.stringify(prefs)} values={prefs} choices={choices} onSaved={apply} say={setNote} />
-      : tab === 'Style Profiles' ? <Profiles draft={profilesDraft} setDraft={setProfilesDraft} profiles={profiles} messages={rows} tones={choices.tone} go={setTab} reload={loadProfiles} distill={distill} say={setNote} />
-      : tab === 'Training Data' ? <Training draft={trainingDraft} setDraft={setTrainingDraft} messages={rows} profiles={profiles} reload={load} say={setNote} />
-      : tab === 'Guide' ? <Guide go={setTab} />
-      : <Overview messages={rows} go={setTab} />}
+      </> : tab === 'Contacts' ? <Contacts draft={contactsDraft} setDraft={setContactsDraft} contacts={contacts} country={prefs.country} reload={loadContacts} say={say} go={navigateToTab} onShowMessages={(c) => showMessages({ phone: c.phone_e164 })} />
+      : tab === 'Settings' ? <Settings values={prefs} choices={choices} onSaved={apply} say={say} guard={settingsGuard} />
+      : tab === 'Style Profiles' ? <Profiles draft={profilesDraft} setDraft={setProfilesDraft} profiles={profiles} messages={rows} tones={choices.tone} go={navigateToTab} reload={loadProfiles} distill={distill} say={say} onShowMessages={(id) => showMessages({ profile: id })} />
+      : tab === 'Training Data' ? <Training draft={trainingDraft} setDraft={setTrainingDraft} messages={rows} profiles={profiles} reload={load} say={say} />
+      : tab === 'Guide' ? <Guide go={navigateToTab} />
+      : <Overview messages={rows} go={navigateToTab} />}
     </main>
     {(tab === 'Compose' || tab === 'Drafts') && <details className="right-panel logs-panel" open>
       <summary>{t('logs.title')}</summary>
       <p className="hint">{t('logs.description')}</p>
       {!pageLogs.length && <p>{t('logs.empty')}</p>}
-      <ol>{pageLogs.map((x) => <li key={x.id} className={`is-${x.level}`}><time>{formatTime(x.time, lang)}</time>{t(...[].concat(x.msg))}</li>)}</ol>
+      <ol>{pageLogs.map((x) => <li key={x.id} className={`tone-${x.tone}`}><time>{formatTime(x.time, lang)}</time><span className="log-line"><ToneIcon tone={x.tone} /><span>{noticeText(t, x)}</span></span></li>)}</ol>
     </details>}
-    {tab === 'Training Data' && <TrainingSavedPanel messages={rows} change={change} go={setTab}
+    {tab === 'Training Data' && <TrainingSavedPanel messages={rows} change={change} go={navigateToTab}
       onOpenMessage={(id, el) => { opener.current = el; setActiveModal({ type: 'single', id, source: 'Training Data' }); }} />}
     </div>
     </div>
     {modalItems.length > 0 && <DraftModal key={activeModal.batchId || activeModal.id} items={modalItems} names={names} profiles={profiles}
-      say={(msg) => setNote(msg, activeModal.source)} changeMany={changeMany} edit={editRows} reload={load} onClose={() => setActiveModal(null)} />}
+      siblings={modalBatch ? batchItems(rows, modalBatch) : modalItems} rows={rows}
+      sendingIds={sendingIds} onSendStart={onSendStart} onSendComplete={onSendComplete}
+      say={(msg) => say(msg, 'Drafts')} changeMany={changeMany} edit={editRows}
+      reload={(id) => { watched.current.delete(id); load(); }} onClose={() => setActiveModal(null)} />}
+    {pendingTab && <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setPendingTab(null)}>
+      <div className="modal-card unsaved-card" role="alertdialog" aria-modal="true" aria-labelledby="unsaved-title" onKeyDown={(e) => e.key === 'Escape' && setPendingTab(null)}>
+        <h3 id="unsaved-title">{t('settings.unsaved')}</h3>
+        <div className="row">
+          <button type="button" autoFocus onClick={saveAndLeave}>{t('settings.saveNow')}</button>
+          <button type="button" className="btn-outline-danger" onClick={discardAndLeave}>{t('settings.discard')}</button>
+        </div>
+      </div>
+    </div>}
   </>;
 }

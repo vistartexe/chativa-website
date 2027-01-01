@@ -26,13 +26,14 @@ English | [Bahasa Indonesia](README-ID.md)
 ## Overview & Key Features
 
 - **AI Message Drafting (3 Options):** Generates 3 WhatsApp-formatted reply options per prompt via `POST /api/generate` using Google Gemini (`gemini-3.5-flash-lite` by default), with configurable tone (`Friendly`, `Casual`, `Professional`, `Persuasive`), language (`Indonesian`, `English`), length (`Short`, `Medium`, `Long`), and emoji level (`A few`, `None`, `Many`).
-- **Style Profiles & Automatic Rule Distillation:** Create named style profiles and distill up to 6 concise style rules via `POST /api/distill` once a profile has at least 10 approved messages (`use_for_training = true` and status in `ready`, `sent`, or `archived`), drawing from up to 30 recent examples.
+- **Style Profiles & Automatic Rule Distillation:** Create named style profiles and distill up to 6 concise style rules via `POST /api/distill` once a profile has at least 10 sent or imported messages ticked **Use for training**, drawing from up to 30 recent examples. The **Approved messages** count on each profile is every `sent` or `imported` message in it. **Show messages** opens Drafts filtered to that profile (Contacts has the same button).
 - **Semantic Similar-Message Search (`pgvector`):** Indexes up to 20 unembedded approved messages per generation using `models/gemini-embedding-2` (768 dimensions) and queries Supabase's `match_messages` RPC for the top 5 closest matches (boosting same-recipient history), automatically falling back to recent messages if embedding fails.
-- **Chat Export Import & Privacy Anonymization:** Import Android/iOS WhatsApp `.txt` chat exports or blank-line-separated plain text (up to the latest 300 messages), mask sender/custom names (`[name]`), emails (`[email]`), and phone numbers (`[number]`), and export approved non-imported data as `chativa-training.jsonl`.
+- **Chat Export Import & Privacy Anonymization:** Import Android/iOS WhatsApp `.txt` chat exports or blank-line-separated plain text (up to the latest 300 messages), mask other senders' names (`[name]`), emails (`[email]`), and phone numbers (`[number]`), and export approved non-imported data as `chativa-training.jsonl`.
 - **Contacts & E.164 Phone Normalization:** Store contacts with tags, notes, and per-contact message history using `libphonenumber-js` across 7 built-in country dial codes (`ID +62`, `MY +60`, `SG +65`, `AU +61`, `IN +91`, `GB +44`, `US +1`).
-- **Compose with Variables & CSV:** Turn on **Insert Variable** to type a recipient table (first row is the header, such as `phone,name,company`, then one row per person), or also turn on **Upload CSV** to fill the table from a comma- or semicolon-delimited file. Up to 100 rows, with invalid/duplicate checks and a country-aware template download. Picking a style profile locks the tone to its default.
-- **Drafts:** Filter by status, contact/number, and style profile. Select a message bubble to edit it and to send, schedule, show a QR code, change status, or delete.
-- **Multi-Mode Delivery & Scheduling:** Send manually via `wa.me` links and on-the-fly QR codes (switching to clipboard copy when URL-encoded text exceeds 1,800 characters), send directly through a Baileys gateway (`POST /api/whatsapp/send`, 1–4,096 characters with atomic row claiming to prevent duplicate sends), or schedule sends (`POST /api/schedule` with `+10m`, `+20m`, `+30m`, `+1h` presets or custom timestamps) processed by `/api/cron/send-scheduled` (up to 25 messages per run, spaced 3–8 seconds apart, with a 45-second guard inside a 60-second `maxDuration`).
+- **Compose with Variables & CSV:** Add one **Phone numbers** field per country to mix country codes in one batch. Or turn on **Insert Variable** to type a recipient table (first row is the header, such as `phone,name,company`, then one row per person), and also **Upload CSV** to fill the table from a comma- or semicolon-delimited file. Up to 100 rows, with invalid/duplicate checks and a country-aware template download. Picking a style profile locks the tone to its default.
+- **Drafts:** Filter by status (`draft`, `scheduled`, `sent`, `unscheduled`), contact/number, and style profile. Select a message bubble to edit it and to send, schedule, show a QR code, mark as sent or draft, or delete. Each recipient in a batch has its own style profile and training tick. Editing is locked while sending, and in a batch while any recipient is scheduled.
+- **Multi-Mode Delivery & Scheduling:** Send manually via `wa.me` links and on-the-fly QR codes (switching to clipboard copy when URL-encoded text exceeds 1,800 characters), send directly through a Baileys gateway (`POST /api/whatsapp/send`, 1–4,096 characters with atomic row claiming to prevent duplicate sends), or schedule sends (`POST /api/schedule` with `+10m`, `+20m`, `+30m`, `+1h` presets or custom timestamps) processed by `/api/cron/send-scheduled`.
+- **Anti-Spam Cooldown:** Direct and scheduled sends are spaced by a randomized 60–90 second pause. Presets move to the next free time and say by how much; a hand-picked time inside a pause is refused. A scheduled message more than 5 minutes late becomes `unscheduled` and is not sent.
 - **Analytics & Bilingual UI:** Includes an Overview dashboard (pending, sent, open rate, average compose time under 1 hour, and an 8-week Levenshtein edit-ratio trend), a live Gateway Status indicator (`/api/whatsapp/status`), English/Indonesian UI switching, light/dark themes, and invite-only Supabase authentication enforced by `proxy.js`.
 
 ---
@@ -87,7 +88,9 @@ chativa/
 │   ├── api-user.js                       # Authenticated Supabase cookie session helper for API routes
 │   ├── batch.js                          # CSV parsing, template download, recipient checks, and {{placeholder}} filling
 │   ├── chat.js                           # Android/iOS WhatsApp chat export parser and name anonymizer
+│   ├── cooldown.js                       # 60–90s send spacing and free-slot search
 │   ├── gateway.js                        # Baileys HTTP gateway client (/send and /health)
+│   ├── notice.js                         # Colour and icon of each notification
 │   ├── gemini.js                         # Gemini REST API wrapper and session helper
 │   ├── i18n.js                           # English and Bahasa Indonesia UI translation dictionary
 │   ├── outbox.js                         # Message insert/update, atomic claim, and gateway delivery
@@ -99,7 +102,7 @@ chativa/
 │   ├── supabase.js                       # Browser-side Supabase SSR client factory
 │   ├── wa.js                             # Country codes, E.164 normalization, wa.me link, PII masking
 │   ├── whatsapp-api.js                   # Legacy Meta Cloud API client (kept alongside gateway.js)
-│   └── *.test.js                         # Vitest unit tests for batch, chat, gateway, i18n, proxy, stats, wa
+│   └── *.test.js                         # Vitest unit tests for batch, chat, cooldown, drafts, gateway, i18n, proxy, stats, wa
 ├── public/
 │   └── chativa.png                       # Brand logo served on the login page
 ├── supabase/
@@ -110,7 +113,8 @@ chativa/
 │   ├── step5.sql                         # Step 5: pgvector extension, 768-dim embedding, match_messages RPC
 │   ├── step6.sql                         # Step 6: scheduled_at, wa_message_id, send_error, scheduled index
 │   ├── step7.sql                         # Step 7: statuses reduced to draft, scheduled, sent
-│   └── step8.sql                         # Step 8: batch_id and batch_pos for multi-recipient drafts
+│   ├── step8.sql                         # Step 8: batch_id and batch_pos for multi-recipient drafts
+│   └── step9.sql                         # Step 9: unscheduled status, dispatched_at, send-time indexes
 ├── .env.example                          # Environment variable template
 ├── .gitignore                            # Ignores node_modules, .next, and .env* (except .env.example)
 ├── package.json                          # Scripts and dependencies
@@ -191,7 +195,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    5. `supabase/step5.sql` — enables the `vector` (`pgvector`) extension, adds `embedding vector(768)`, auto-clears embeddings on edit, and creates `match_messages`.
    6. `supabase/step6.sql` — *(required for direct & scheduled sending)* adds `scheduled_at`, `wa_message_id`, `send_error`, extends allowed statuses (`scheduled`, `failed`), and adds the partial due-schedule index.
    7. `supabase/step7.sql` — reduces statuses to `draft`, `scheduled`, and `sent`.
-   8. `supabase/step8.sql` — *(required before deploying this version)* adds `batch_id` and `batch_pos` so multi-recipient saves show as one batch.
+   8. `supabase/step8.sql` — adds `batch_id` and `batch_pos` so multi-recipient saves show as one batch.
+   9. `supabase/step9.sql` — *(required before deploying this version)* allows the `unscheduled` status, adds `dispatched_at` for the send cooldown, and adds two indexes.
 
 2. **Configure invite-only authentication:**
    - Go to **Authentication → Sign In / Providers** (or **Authentication → Settings**) and turn **OFF** *"Allow new users to sign up"*.
@@ -329,7 +334,7 @@ After saving or updating any variable, trigger **Deployments → `...` → Redep
 ### 3. Automated Scheduling (Cron)
 
 - `vercel.json` configures `0 0 * * *` (once daily at midnight UTC), which is the Vercel Hobby plan limit.
-- For 10–60 minute schedules, either upgrade to Vercel Pro and change `schedule` in `vercel.json` to `* * * * *`, or configure an external scheduler (such as GitHub Actions or `cron-job.org`) to call `GET` or `POST` on `https://your-app.vercel.app/api/cron/send-scheduled` every 1–5 minutes with header:
+- **Scheduled messages need the cron to run every minute.** A message more than 5 minutes past its time is marked `unscheduled` instead of being sent, so the daily schedule alone will drop almost every scheduled message. Either upgrade to Vercel Pro and change `schedule` in `vercel.json` to `* * * * *`, or configure an external scheduler (such as `cron-job.org`; GitHub Actions schedules run at most every 5 minutes and are often late) to call `GET` or `POST` on `https://your-app.vercel.app/api/cron/send-scheduled` every minute with header:
 
 ```text
 Authorization: Bearer <CRON_SECRET>
@@ -419,4 +424,4 @@ Because `auth/` is ignored by Git and stored only on Railway's Volume, remove it
 - **Protect `SUPABASE_SERVICE_ROLE_KEY`:** It bypasses Row Level Security (RLS) for background cron processing; never import `lib/supabase-admin.js` in client components.
 - **Never paste raw QR strings into third-party websites:** Always render QR codes privately inside your own `wa-gateway` `/qr` route (protected by `WA_GATEWAY_KEY`) or use the built-in pairing code.
 - **Keep sign-ups disabled in Supabase:** Chativa is designed for invite-only use; disable public self-registration in Supabase Auth and manage tester accounts manually.
-- **Review training imports:** Chat imports automatically mask emails, phone numbers, and listed names, but review previews in **Training Data** before importing sensitive conversations.
+- **Review training imports:** Chat imports automatically mask emails, phone numbers, and other senders' names, but review previews in **Training Data** before importing sensitive conversations.
