@@ -137,7 +137,11 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .modal-close{margin-left:auto;flex:none;width:36px;height:36px;padding:0;font-size:22px;line-height:1;background:var(--card);color:var(--ink);border:1px solid var(--line)}
 .modal-card .field-head{display:block}
 .modal-card .bubble{margin:0 10px 12px 0;max-width:none;overflow-wrap:anywhere}
-.modal-card input[type=datetime-local]{width:auto}
+.schedule-controls{width:100%;min-width:0}
+.schedule-time-row{display:flex;flex:1 1 100%;align-items:center;gap:8px;min-width:0;margin:0}
+.schedule-time-row input[type=datetime-local]{flex:1 1 0;width:0;min-width:0;max-width:100%}
+.schedule-time-row button{flex:none}
+.modal-card .schedule-time-row button{flex:0 0 6.625rem;width:6.625rem;padding:10px 4px;font-size:13px;white-space:nowrap}
 .modal-danger{justify-content:flex-end}
 
 /* Contacts: tag capsules with notes underneath */
@@ -280,6 +284,7 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 .saved-panel{display:flex;flex-direction:column;overflow:hidden}
 .right-panel>summary{flex:none;font-size:16px;font-weight:800;cursor:pointer}
 .logs-panel>.hint{margin:4px 0 8px}
+.logs-clear{width:100%}
 .saved-panel-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 .saved-panel-description{flex:none;margin:4px 0 8px}
 .saved-panel-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-top:8px}
@@ -313,6 +318,9 @@ aside nav>.nav-group-label:first-child{margin-top:6px}
 .profile-name{flex:1 1 240px;min-width:0}
 .page-content main.is-profiles .page-head{margin-bottom:4px}
 .page-content main.is-profiles .profile-add-row{margin-top:0}
+.contact-item h3,.profile-item h3{margin:0 0 4px}
+.contact-item .contact-tags{margin-top:0}
+.profile-item>p.has-tip{margin-top:0}
 .settings-appearance h3{margin-bottom:4px}
 .settings-appearance h3+.row{margin-top:0}
 .status-pill.is-imported{color:#7c3aed}
@@ -361,10 +369,7 @@ aside nav>.nav-group-label:first-child{margin-top:6px}
 .batch-recipient-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;font-size:13px}
 .batch-recipient-meta .field-label{min-width:0}
 .batch-recipient-meta select{min-width:0;max-width:100%;padding-top:6px;padding-bottom:6px}
-.unsaved-card{max-width:420px}
-.unsaved-card h3{margin-top:0}
-.unsaved-card .row{justify-content:flex-end;margin-bottom:0}
-
+.schedule-all{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
 .draft-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .phone-input { position: relative; }
 .phone-token-input { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 0 8px 8px 0; background: var(--card); }
@@ -388,10 +393,8 @@ button.btn-orange:hover:not(:disabled) { background: #c2410c; border-color: #c24
 .info-tip:hover .info-tip-pop, .info-tip:focus .info-tip-pop { display: block; }
 .training-row .training-msg-id, .training-row .status-pill { flex: none; white-space: nowrap; }
 
-.unsaved-card{text-align:center}
-.unsaved-card h3{margin:0 0 12px}
-.unsaved-card .row{justify-content:center;gap:10px;margin-top:0}
 .profile-add-row .field-label:first-child{white-space:nowrap;flex:1;min-width:0}
 @media (max-width:420px){.profile-add-row .field-label:first-child{white-space:normal}}
 .info-tip{align-items:center;justify-content:center;width:16px;height:16px;line-height:1}
 .info-tip svg{display:block}
+.training-export-note .info-tip{transform:translateY(-2px)}

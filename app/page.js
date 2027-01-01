@@ -179,8 +179,8 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
           <div className="batch-recipient-meta">{profileSelect(x, [x.id])}{trainBox(x, [x.id])}</div>
         </div>)}
       </div> : delivery(m))}
-      {!batch && <div className="row">{profileSelect(m, ids)}{trainBox(m, ids)}</div>}
-      {!m.imported && <ScheduleAll items={items} rows={rows} textOf={textOf} onSendStart={onSendStart} onSendComplete={onSendComplete} reload={reload} say={say} />}
+      {!batch && <div className="row batch-recipient-meta">{profileSelect(m, ids)}{trainBox(m, ids)}</div>}
+      {!m.imported && siblings.length > 1 && <ScheduleAll items={siblings} rows={rows} textOf={textOf} onSendStart={onSendStart} onSendComplete={onSendComplete} reload={reload} say={say} />}
       <div className="row modal-danger">
         <button className="btn-danger" onClick={remove}>{t('common.delete')}</button>
       </div>
@@ -216,11 +216,13 @@ function ScheduleAll({ items, rows, textOf, onSendStart, onSendComplete, reload,
     setBusy(false);
   }
   if (!todo.length) return null;
-  return <div className="row schedule-all">
+  return <div className="row schedule-controls schedule-all">
     <button disabled={busy} onClick={() => run(Date.now(), true)}>{t('send.now')}</button>
     {[10, 20, 30, 60].map((m) => <button key={m} disabled={busy} onClick={() => run(Date.now() + m * 60000)}>{m === 60 ? t('schedule.oneHour') : `+${m}m`}</button>)}
-    <input type="datetime-local" aria-label={t('schedule.label')} value={when} onChange={(e) => setWhen(e.target.value)} />
-    <button disabled={busy || !(new Date(when) > Date.now())} onClick={() => run(new Date(when).getTime())}>{t('schedule.all')}</button>
+    <div className="schedule-time-row">
+      <input type="datetime-local" aria-label={t('schedule.label')} value={when} onChange={(e) => setWhen(e.target.value)} />
+      <button disabled={busy || !(new Date(when) > Date.now())} onClick={() => run(new Date(when).getTime())}>{t('schedule.all')}</button>
+    </div>
     {busy && <span role="status">{t('send.sending')}</span>}
   </div>;
 }
@@ -250,27 +252,16 @@ export default function Dashboard() {
   const [email, setEmail] = useState('');
   useEffect(() => { db().auth.getUser().then(({ data }) => setEmail(data.user?.email || '')); }, []);
   const [tab, setTab] = useState('Compose');
-  // Settings registers here, so unsaved changes are not lost by leaving the page.
+  // Settings registers here so navigation can confirm before discarding edits.
   const settingsGuard = useRef(null);
-  const [pendingTab, setPendingTab] = useState(null);
   const signOut = async () => { await db().auth.signOut(); location.assign('/login'); };
   // setTimeout lets Settings drop its "unsaved" page-close warning first.
   const go = (next) => (next === 'signOut' ? setTimeout(signOut, 0) : setTab(next));
   const navigateToTab = (next) => {
     if (next === 'signOut' && !confirm(t('auth.confirmSignOut'))) return;
-    if (tab === 'Settings' && next !== 'Settings' && settingsGuard.current?.isDirty) return setPendingTab(next);
+    if (tab === 'Settings' && next !== 'Settings' && settingsGuard.current?.isDirty && !confirm(t('settings.confirmLeave'))) return;
+    if (tab === 'Settings' && next !== 'Settings' && settingsGuard.current?.isDirty) settingsGuard.current.discard();
     go(next);
-  };
-  const saveAndLeave = async () => {
-    const next = pendingTab;
-    const ok = await settingsGuard.current?.save();
-    setPendingTab(null);
-    if (ok) go(next);
-  };
-  const discardAndLeave = () => {
-    settingsGuard.current?.discard();
-    go(pendingTab);
-    setPendingTab(null);
   };
   const [form, setForm] = useState({ profile: '', prompt: '', incoming: '', tone: 'Friendly', language: 'Indonesian', length: 'Short', emoji: 'A few' });
   const [options, setOptions] = useState([]);
@@ -526,6 +517,9 @@ export default function Dashboard() {
   const hasLogs = ['Overview', 'Compose', 'Drafts', 'Contacts', 'Style Profiles'].includes(tab);
   const hasRightPanel = hasLogs || tab === 'Training Data';
   const pageLogs = tab === 'Overview' ? Object.values(logsByPage).flat().sort((a, b) => b.id - a.id) : logsByPage[tab] || [];
+  const clearLogs = () => setLogsByPage((all) => tab === 'Overview'
+    ? Object.fromEntries(Object.keys(all).map((page) => [page, []]))
+    : { ...all, [tab]: [] });
   const list = (v) => v.map((x) => `{{${x}}}`).join(', ');
   const warn = (field, text) => ({ tone: 'warning', field, text });
   const warnings = [
@@ -547,7 +541,7 @@ export default function Dashboard() {
 
   return <>
     <div role="status" aria-live="polite" className="toast-stack">{toasts.map((x) => <Toast key={x.id} toast={x} onGone={dropToast} />)}</div>
-    <div className="shell" inert={modalItems.length > 0 || !!pendingTab}>
+    <div className="shell" inert={modalItems.length > 0}>
       <aside id="sidebar">
         <div className="side-head">
           <div className="brand">
@@ -734,7 +728,7 @@ export default function Dashboard() {
     {hasLogs && <details className="right-panel logs-panel" open>
       <summary>{t('logs.title')}</summary>
       <p className="hint">{t(tab === 'Overview' ? 'logs.descriptionAll' : 'logs.description')}</p>
-      {tab === 'Overview' && pageLogs.length > 0 && <button type="button" onClick={() => setLogsByPage({ Compose: [], Drafts: [], Contacts: [], 'Style Profiles': [] })}>{t('logs.clear')}</button>}
+      <button type="button" className="logs-clear" disabled={!pageLogs.length} onClick={clearLogs}>{t(tab === 'Overview' ? 'logs.clearAll' : 'logs.clear')}</button>
       {!pageLogs.length && <p>{t('logs.empty')}</p>}
       <ol>{pageLogs.map((x) => <li key={x.id} className={`tone-${x.tone}`}><time>{formatTime(x.time, lang)}</time><span className="log-line"><ToneIcon tone={x.tone} /><span>{noticeText(t, x)}</span></span></li>)}</ol>
     </details>}
@@ -747,14 +741,5 @@ export default function Dashboard() {
       sendingIds={sendingIds} onSendStart={onSendStart} onSendComplete={onSendComplete}
       say={(msg) => say(msg, 'Drafts')} changeMany={changeMany} edit={editRows}
       reload={(id) => { watched.current.delete(id); load(); }} onClose={() => setActiveModal(null)} />}
-    {pendingTab && <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setPendingTab(null)}>
-      <div className="modal-card unsaved-card" role="alertdialog" aria-modal="true" aria-labelledby="unsaved-title" onKeyDown={(e) => e.key === 'Escape' && setPendingTab(null)}>
-        <h3 id="unsaved-title">{t('settings.unsaved')}</h3>
-        <div className="row">
-          <button type="button" autoFocus onClick={saveAndLeave}>{t('settings.saveNow')}</button>
-          <button type="button" className="btn-outline-danger" onClick={discardAndLeave}>{t('settings.discard')}</button>
-        </div>
-      </div>
-    </div>}
   </>;
 }

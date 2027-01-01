@@ -70,12 +70,14 @@ export default function Direct({ body, status, at, error, onDone, onSendStart, o
     call('/api/schedule', { scheduledAt: auto ? preset.iso : new Date(when).toISOString(), autoShift: auto }, 'note.scheduled');
   }
   if (status === 'sent') return null;
-  return <div className="row">
+  return <div className="row schedule-controls">
     <button disabled={busy || cooldown.blocked || sent === body.text} onClick={send}>{t(busy ? 'send.sending' : error ? 'send.retry' : 'send.now')}</button>
     {schedule && <>
     {[10, 20, 30, 60].map((m) => <button key={m} type="button" onClick={() => pickPreset(m)}>{m === 60 ? t('schedule.oneHour') : `+${m}m`}</button>)}
-    <input type="datetime-local" aria-label={t('schedule.label')} value={when} onChange={(e) => { setWhen(e.target.value); setPreset(null); }} />
-    <button disabled={busy || !when || !!conflict} onClick={submit}>{t('schedule.btn')}</button>
+    <div className="schedule-time-row">
+      <input type="datetime-local" aria-label={t('schedule.label')} value={when} onChange={(e) => { setWhen(e.target.value); setPreset(null); }} />
+      <button disabled={busy || !when || !!conflict} onClick={submit}>{t('schedule.btn')}</button>
+    </div>
     </>}
     {status === 'scheduled' && <>
       <span>{t('status.scheduled')}: {formatDateTime(at, lang)}</span>

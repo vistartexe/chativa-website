@@ -5,7 +5,7 @@ import Icon from './Icons';
 import { countries } from '../lib/wa';
 import { usePrefs } from './PrefsProvider';
 
-// Nothing changes until "Save settings". guard lets the dashboard ask before leaving with unsaved changes.
+// Nothing changes until "Save settings". guard lets the dashboard confirm before discarding edits.
 export default function Settings({ values, choices, onSaved, say, guard }) {
   const { t, theme, setTheme, lang, setLang } = usePrefs();
   const [edits, setEdits] = useState({});

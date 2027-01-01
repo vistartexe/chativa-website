@@ -48,7 +48,7 @@ export default function Profiles({ draft, setDraft, profiles, messages, tones, r
       // Rules are only written from messages still ticked "Use for training".
       const trainable = messages.filter((m) => m.style_profile_id === p.id && approved(m)).length;
       const on = editing?.id === p.id;
-      return <section key={p.id}>
+      return <section className="profile-item" key={p.id}>
         {on ? <div className="profile-add-row">
           <label className="field-label">{t('profiles.name')} {star}
             <input required value={editing.name} onChange={(e) => edit({ name: e.target.value })} /></label>
