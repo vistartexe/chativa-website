@@ -7,7 +7,7 @@ import { countApprovedMessagesForProfile } from '../lib/stats';
 import { usePrefs } from './PrefsProvider';
 import ResetButton from './ResetButton';
 
-export default function Profiles({ draft, setDraft, profiles, messages, tones, reload, distill, say, go, onShowMessages }) {
+export default function Profiles({ draft, setDraft, profiles, messages, tones, reload, distill, say, go, onShowMessages, highlightId }) {
   const { t } = usePrefs();
   const { name, tone } = draft;
   const [editing, setEditing] = useState(null);
@@ -15,18 +15,24 @@ export default function Profiles({ draft, setDraft, profiles, messages, tones, r
   const star = <span className="req-star" aria-hidden="true">*</span>;
   const setName = (value) => setDraft((d) => ({ ...d, name: value }));
   const setTone = (value) => setDraft((d) => ({ ...d, tone: value }));
+  // Returns the saved row, or true when the query returns none, or null on failure.
   async function run(query) {
-    const { error } = await query;
+    const { data, error } = await query;
     if (error) say(error.code === '23505' ? 'profiles.duplicate' : error.message);
     reload();
-    return !error;
+    return error ? null : data || true;
   }
   const table = () => db().from('style_profiles');
   const toneOptions = tones.map((o) => <option key={o} value={o}>{t(`opt.${o}`)}</option>);
   async function saveEdit() {
     const patch = { name: editing.name.trim(), default_tone: editing.tone, rules: editing.rules };
     if (!await run(table().update(patch).eq('id', editing.id))) return;
-    setEditing(null); say(['profiles.edited', { name: patch.name }]);
+    setEditing(null); say({ text: ['profiles.edited', { name: patch.name }], target: { kind: 'profile', id: editing.id } });
+  }
+  async function add() {
+    const added = await run(table().insert({ name: name.trim(), default_tone: tone }).select('id').single());
+    if (!added) return;
+    setName(''); say({ text: ['profiles.added', { name: name.trim() }], target: { kind: 'profile', id: added.id } });
   }
   return <>
     <div className="profile-add-row">
@@ -40,7 +46,7 @@ export default function Profiles({ draft, setDraft, profiles, messages, tones, r
       <label className="field-label">{t('profiles.tone')}
         <select value={tone} onChange={(e) => setTone(e.target.value)}>{tones.map((o) => <option key={o} value={o}>{t(`opt.${o}`)}</option>)}</select>
       </label>
-      <button disabled={!name.trim()} onClick={async () => { if (await run(table().insert({ name: name.trim(), default_tone: tone }))) { setName(''); say(['profiles.added', { name: name.trim() }]); } }}>{t('profiles.add')}</button>
+      <button disabled={!name.trim()} onClick={add}>{t('profiles.add')}</button>
     </div>
     {!profiles.length && <p><span>{t('profiles.empty')}</span><button className="inline-action" onClick={() => go('Training Data')}>{t('common.goTo', { page: t('page.Training Data') })}</button></p>}
     {profiles.map((p) => {
@@ -48,9 +54,9 @@ export default function Profiles({ draft, setDraft, profiles, messages, tones, r
       // Rules are only written from messages still ticked "Use for training".
       const trainable = messages.filter((m) => m.style_profile_id === p.id && approved(m)).length;
       const on = editing?.id === p.id;
-      return <section className="profile-item" key={p.id}>
+      return <section className={highlightId === p.id ? 'profile-item is-highlighted' : 'profile-item'} id={`profile-${p.id}`} key={p.id}>
         {on ? <div className="profile-add-row">
-          <label className="field-label">{t('profiles.name')} {star}
+          <label className="field-label"><span className="field-label-text">{t('profiles.name')} {star}</span>
             <input required value={editing.name} onChange={(e) => edit({ name: e.target.value })} /></label>
           <label className="field-label">{t('profiles.tone')}
             <select value={editing.tone} onChange={(e) => edit({ tone: e.target.value })}>{toneOptions}</select></label>

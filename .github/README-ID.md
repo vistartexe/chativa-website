@@ -34,7 +34,7 @@
 - **Drafts:** Saring menurut status (`draft`, `scheduled`, `sent`, `unscheduled`), kontak/nomor, dan profil gaya. Pilih gelembung pesan untuk menyunting, mengirim, menjadwalkan, menampilkan QR, menandai terkirim atau draf, atau menghapus. Tiap penerima dalam batch punya profil gaya dan centang latihan sendiri. Penyuntingan dikunci selama pengiriman, dan pada batch selama ada penerima yang terjadwal.
 - **Beragam Mode Pengiriman & Penjadwalan:** Kirim manual via tautan `wa.me` dan kode QR otomatis (beralih ke salin clipboard jika teks hasil URL-encode melebihi 1.800 karakter), kirim langsung melalui gateway Baileys (`POST /api/whatsapp/send`, 1–4.096 karakter dengan klaim baris atomik untuk mencegah kirim ganda), atau jadwalkan pesan (`POST /api/schedule` dengan pintasan `+10m`, `+20m`, `+30m`, `+1h` atau waktu kustom) yang diproses oleh `/api/cron/send-scheduled`.
 - **Jeda Anti-Spam:** Kiriman langsung dan terjadwal diberi jeda acak 60–90 detik. Pintasan waktu digeser ke slot kosong berikutnya dan memberi tahu selisihnya; waktu yang diketik sendiri di dalam jeda ditolak. Pesan terjadwal yang terlambat lebih dari 5 menit menjadi `unscheduled` dan tidak dikirim.
-- **Analitik & UI Dwibahasa:** Dilengkapi dasbor Ringkasan (jumlah draf, terkirim, rasio buka, rata-rata waktu menyusun di bawah 1 jam, dan tren rasio suntingan Levenshtein 8 minggu), indikator status gateway realtime (`/api/whatsapp/status`), pilihan bahasa UI Inggris/Indonesia, tema terang/gelap, serta autentikasi Supabase khusus undangan via `proxy.js`.
+- **Analitik & UI Dwibahasa:** Dilengkapi dasbor Ringkasan (alur pesan per status, tingkat pengiriman, kampanye batch, rata-rata waktu menyusun di bawah 1 jam, status gateway, kontak, kesiapan profil gaya dan data latih, serta tren rasio suntingan Levenshtein 8 minggu), indikator status gateway realtime (`/api/whatsapp/status`), pilihan bahasa UI Inggris/Indonesia, tema terang/gelap, serta autentikasi Supabase khusus undangan via `proxy.js`.
 
 ---
 
@@ -114,7 +114,8 @@ chativa/
 │   ├── step6.sql                         # Langkah 6: scheduled_at, wa_message_id, send_error, indeks jadwal
 │   ├── step7.sql                         # Langkah 7: status disederhanakan jadi draft, scheduled, sent
 │   ├── step8.sql                         # Langkah 8: batch_id dan batch_pos untuk draf banyak penerima
-│   └── step9.sql                         # Langkah 9: status unscheduled, dispatched_at, indeks waktu kirim
+│   ├── step9.sql                         # Langkah 9: status unscheduled, dispatched_at, indeks waktu kirim
+│   └── step10.sql                        # Langkah 10: template_text, variable_columns, variable_data
 ├── .env.example                          # Template variabel lingkungan
 ├── .gitignore                            # Mengabaikan node_modules, .next, dan .env* (kecuali .env.example)
 ├── package.json                          # Skrip dan dependensi proyek
@@ -196,7 +197,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    6. `supabase/step6.sql` — *(wajib untuk kirim langsung & terjadwal)* menambahkan `scheduled_at`, `wa_message_id`, `send_error`, memperluas status (`scheduled`, `failed`), dan indeks parsial jadwal.
    7. `supabase/step7.sql` — menyederhanakan status menjadi `draft`, `scheduled`, dan `sent`.
    8. `supabase/step8.sql` — menambahkan `batch_id` dan `batch_pos` agar penyimpanan banyak penerima tampil sebagai satu batch.
-   9. `supabase/step9.sql` — *(wajib sebelum men-deploy versi ini)* mengizinkan status `unscheduled`, menambahkan `dispatched_at` untuk jeda kirim, dan dua indeks.
+   9. `supabase/step9.sql` — mengizinkan status `unscheduled`, menambahkan `dispatched_at` untuk jeda kirim, dan dua indeks.
+  10. `supabase/step10.sql` — *(wajib sebelum men-deploy versi ini)* menambahkan `template_text`, `variable_columns`, dan `variable_data` agar tabel variabel pada draf bisa disunting nanti.
 
 2. **Atur autentikasi khusus undangan:**
    - Buka **Authentication → Sign In / Providers** (atau **Authentication → Settings**) dan matikan (*OFF*) opsi *"Allow new users to sign up"*.

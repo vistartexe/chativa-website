@@ -35,7 +35,7 @@ nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .stat{display:flex;gap:12px;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}.stat dd{margin:0;font-weight:800}
 .stat dt{display:inline-flex;align-items:center;gap:10px}
 .stat dt .icon{width:18px;height:18px;color:var(--go);flex-shrink:0}
-.page-title-row{position:relative;display:flex;align-items:center;gap:8px;margin:.83em 0}
+.page-title-row{position:relative;display:flex;align-items:center;gap:8px;margin:.83em 0;min-height:36px}
 .page-title-row h2{margin:0}
 .page-head{margin:.83em 0 14px}
 .page-head .page-title-row{margin:0}
@@ -284,7 +284,17 @@ aside nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}
 .saved-panel{display:flex;flex-direction:column;overflow:hidden}
 .right-panel>summary{flex:none;font-size:16px;font-weight:800;cursor:pointer}
 .logs-panel>.hint{margin:4px 0 8px}
-.logs-clear{width:100%}
+.logs-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none}
+.logs-summary::-webkit-details-marker{display:none}
+.logs-summary-title{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.logs-summary-title::before{content:"";width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:rotate(-45deg);transition:transform .18s ease}
+.logs-panel[open] .logs-summary-title::before{transform:rotate(45deg)}
+.logs-clear{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;min-height:0;margin:0;padding:3px 12px;border-radius:9999px;font-size:12px;font-weight:600;line-height:1.3}
+.log-item-btn{display:block;width:100%;padding:2px 6px;border-radius:8px;text-align:left}
+button.log-item-btn{background:none;color:inherit}
+.logs-panel button.log-item-btn:not(:disabled):hover{background:color-mix(in srgb,var(--tone-fg) 10%,transparent);transform:none;box-shadow:none;filter:none}
+.logs-panel button.log-item-btn:not(:disabled):active{transform:none;box-shadow:none;filter:none}
+.log-item-btn:focus-visible{outline:2px solid var(--go);outline-offset:-2px}
 .saved-panel-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 .saved-panel-description{flex:none;margin:4px 0 8px}
 .saved-panel-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-top:8px}
@@ -348,9 +358,18 @@ aside nav>.nav-group-label:first-child{margin-top:6px}
 .tone-success{--tone-fg:var(--tone-success-fg);--tone-bg:var(--tone-success-bg);--tone-border:var(--tone-success-border)}
 /* 4px keeps the 16px icon centred on the first line of a longer message */
 .tone-icon{flex:none;margin-top:4px}
-.alert{display:flex;align-items:flex-start;gap:8px;margin:8px 0;padding:8px 12px;font-size:14px;line-height:1.7;overflow-wrap:anywhere;color:var(--tone-fg);background:var(--tone-bg);border:1px solid var(--tone-border);border-radius:8px}
+.alert{display:flex;align-items:flex-start;gap:8px;margin:8px 0 14px;font-weight:400;padding:8px 12px;font-size:14px;line-height:1.7;overflow-wrap:anywhere;color:var(--tone-fg);background:var(--tone-bg);border:1px solid var(--tone-border);border-radius:8px}
 .var-table-note{font-weight:700}
+.alert span{font-weight:400}
+.alert+.alert{margin-top:-6px}
+/* A hint pulls itself upwards, which would eat the gap under a warning. */
+.alert+.hint{margin-top:0}
 .row>.alert,.row>.cooldown-caption{flex-basis:100%;margin:0}
+/* The row already has an 8px gap. */
+.row>.alert{margin-bottom:6px}
+.compose-compare-grid>.alert{grid-column:1/-1;margin:0}
+.var-table-status{display:flex;flex-direction:column;gap:4px;margin:8px 0 14px}
+.var-table-status>.hint{margin:0}
 .cooldown-caption{font-size:13px;color:var(--muted)}
 
 /* Compose: one phone field per country */
@@ -369,7 +388,8 @@ aside nav>.nav-group-label:first-child{margin-top:6px}
 .batch-recipient-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;font-size:13px}
 .batch-recipient-meta .field-label{min-width:0}
 .batch-recipient-meta select{min-width:0;max-width:100%;padding-top:6px;padding-bottom:6px}
-.schedule-all{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.schedule-all{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}
+.schedule-all>.field-head:first-child{margin-top:0;margin-bottom:8px}
 .draft-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .phone-input { position: relative; }
 .phone-token-input { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 0 8px 8px 0; background: var(--card); }
@@ -400,7 +420,8 @@ button.btn-orange:hover:not(:disabled) { background: #c2410c; border-color: #c24
 .training-export-note .info-tip{transform:translateY(-2px)}
 
 .page-head{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:12px}.page-head::after{grid-column:1}
-.drafts-refresh-btn{display:inline-flex;align-items:center;gap:6px}
+.drafts-refresh-btn{display:inline-flex;align-items:center;gap:5px;height:28px;min-height:0;margin:0;padding:4px 10px;font-size:12.5px;line-height:1;flex-shrink:0}
+.drafts-refresh-btn svg{width:14px;height:14px}
 .drafts-refresh-btn:disabled svg{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .logs-panel[open]{display:flex;flex-direction:column}
@@ -408,6 +429,50 @@ button.btn-orange:hover:not(:disabled) { background: #c2410c; border-color: #c24
 .schedule-grid{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px;width:100%}
 .schedule-quick-row{grid-column:1;display:flex;gap:6px}
 .schedule-date-input{grid-column:1;width:0;min-width:100%}
-.schedule-submit-btn{grid-column:2;grid-row:2;white-space:nowrap}
+.schedule-submit-btn{grid-column:2;grid-row:2;width:100%;height:100%;min-width:0;margin:0;padding-inline:12px;display:inline-flex;align-items:center;justify-content:center;text-align:center;white-space:nowrap}
 .row>.schedule-grid{flex-basis:100%}
 @media (max-width:600px){.schedule-grid{grid-template-columns:minmax(0,1fr)}.schedule-quick-row{flex-wrap:wrap}.schedule-submit-btn{grid-column:1;grid-row:auto}}
+
+/* The draft pop-up approaches: the backdrop fades in while the card grows to size. */
+@keyframes modalBackdropIn{from{opacity:0}to{opacity:1}}
+@keyframes modalApproach{from{opacity:0;transform:scale(.88) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}
+.modal-backdrop{animation:modalBackdropIn .18s ease-out both}
+.modal-card{transform-origin:center;animation:modalApproach .22s cubic-bezier(.16,1,.3,1) both}
+
+/* Draft pop-up: variable table */
+.modal-toggle{margin:12px 0 0}
+.modal-card .field-head.is-row{display:flex}
+.draft-table textarea{display:block}
+.draft-table-hint{margin:6px 0 0}
+
+/* What a log click scrolls to */
+.contact-item,.profile-item{scroll-margin:80px 0}
+.is-highlighted{outline:2px solid var(--go);outline-offset:4px;border-radius:6px;animation:entityPulse 2s ease both}
+@keyframes entityPulse{0%,100%{outline-color:transparent;background-color:transparent}15%,75%{outline-color:var(--go);background-color:color-mix(in srgb,var(--go) 10%,transparent)}}
+
+/* Overview */
+.overview{container-type:inline-size}
+.stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.stat-grid.is-three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.stat-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;padding:12px 14px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;text-align:left}
+button.stat-card:not(:disabled):hover{border-color:var(--go);filter:none}
+.stat-card-label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.stat-card-label .icon{width:16px;height:16px;color:var(--go)}
+.stat-card-value{display:flex;align-items:center;gap:8px;font-size:22px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
+.stat-card-note{font-size:12px;color:var(--muted);line-height:1.35}
+.stat-card.is-alert{border-color:var(--tone-error-border);background:var(--tone-error-bg)}
+.stat-card.is-alert .stat-card-value,.stat-card.is-alert .stat-card-note,.stat-card.is-alert .icon{color:var(--tone-error-fg)}
+.stat-dot{flex:none;width:10px;height:10px;border-radius:50%;background:#b7791f}
+.stat-dot.is-connected{background:var(--go)}
+.stat-dot.is-checking{background:var(--line)}
+@container (max-width:620px){.stat-grid,.stat-grid.is-three{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:300px){.stat-grid,.stat-grid.is-three{grid-template-columns:minmax(0,1fr)}}
+
+/* Login fields: the label and its * on one line, the input under them */
+.login-card .login-form{display:flex;flex-direction:column;gap:14px;text-align:left}
+.login-field{display:flex;flex-direction:column;gap:6px}
+.login-field .field-label{margin:0}
+.field-label-text{display:inline-flex;align-items:center;gap:4px}
+.login-card .login-field input{width:100%;margin:0;text-align:left}
+.login-card .login-form .submit{margin-top:4px}
+.login-card .login-error{margin:0;text-align:center}

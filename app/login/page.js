@@ -42,11 +42,21 @@ export default function Login() {
           <p>{t('login.tester')}</p>
         </div></div>
       </div>
-      <form onSubmit={signIn}>
-        <p><label className="field-label">{t('login.email')} <span className="req-star" aria-hidden="true">*</span><input name="email" type="email" autoComplete="email" placeholder={t('login.email')} aria-label={t('login.email')} required /></label></p>
-        <p><label className="field-label">{t('login.password')} <span className="req-star" aria-hidden="true">*</span><input name="password" type="password" autoComplete="current-password" placeholder={t('login.password')} aria-label={t('login.password')} required /></label></p>
+      <form onSubmit={signIn} className="login-form">
+        <div className="login-field">
+          <label className="field-label" htmlFor="login-email">
+            <span className="field-label-text">{t('login.email')} <span className="req-star" aria-hidden="true">*</span></span>
+          </label>
+          <input id="login-email" name="email" type="email" autoComplete="email" placeholder={t('login.email')} required />
+        </div>
+        <div className="login-field">
+          <label className="field-label" htmlFor="login-password">
+            <span className="field-label-text">{t('login.password')} <span className="req-star" aria-hidden="true">*</span></span>
+          </label>
+          <input id="login-password" name="password" type="password" autoComplete="current-password" placeholder={t('login.password')} required />
+        </div>
         <button className="submit" disabled={busy}>{t(busy ? 'login.signingIn' : 'login.signIn')}</button>
-        <p role="alert">{message}</p>
+        {message && <p className="login-error" role="alert">{message}</p>}
       </form>
     </div>
   </main>;

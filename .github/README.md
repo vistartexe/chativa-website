@@ -34,7 +34,7 @@ English | [Bahasa Indonesia](README-ID.md)
 - **Drafts:** Filter by status (`draft`, `scheduled`, `sent`, `unscheduled`), contact/number, and style profile. Select a message bubble to edit it and to send, schedule, show a QR code, mark as sent or draft, or delete. Each recipient in a batch has its own style profile and training tick. Editing is locked while sending, and in a batch while any recipient is scheduled.
 - **Multi-Mode Delivery & Scheduling:** Send manually via `wa.me` links and on-the-fly QR codes (switching to clipboard copy when URL-encoded text exceeds 1,800 characters), send directly through a Baileys gateway (`POST /api/whatsapp/send`, 1–4,096 characters with atomic row claiming to prevent duplicate sends), or schedule sends (`POST /api/schedule` with `+10m`, `+20m`, `+30m`, `+1h` presets or custom timestamps) processed by `/api/cron/send-scheduled`.
 - **Anti-Spam Cooldown:** Direct and scheduled sends are spaced by a randomized 60–90 second pause. Presets move to the next free time and say by how much; a hand-picked time inside a pause is refused. A scheduled message more than 5 minutes late becomes `unscheduled` and is not sent.
-- **Analytics & Bilingual UI:** Includes an Overview dashboard (pending, sent, open rate, average compose time under 1 hour, and an 8-week Levenshtein edit-ratio trend), a live Gateway Status indicator (`/api/whatsapp/status`), English/Indonesian UI switching, light/dark themes, and invite-only Supabase authentication enforced by `proxy.js`.
+- **Analytics & Bilingual UI:** Includes an Overview dashboard (message pipeline by status, delivery rate, batch campaigns, average compose time under 1 hour, gateway state, contacts, style-profile and training readiness, and an 8-week Levenshtein edit-ratio trend), a live Gateway Status indicator (`/api/whatsapp/status`), English/Indonesian UI switching, light/dark themes, and invite-only Supabase authentication enforced by `proxy.js`.
 
 ---
 
@@ -114,7 +114,8 @@ chativa/
 │   ├── step6.sql                         # Step 6: scheduled_at, wa_message_id, send_error, scheduled index
 │   ├── step7.sql                         # Step 7: statuses reduced to draft, scheduled, sent
 │   ├── step8.sql                         # Step 8: batch_id and batch_pos for multi-recipient drafts
-│   └── step9.sql                         # Step 9: unscheduled status, dispatched_at, send-time indexes
+│   ├── step9.sql                         # Step 9: unscheduled status, dispatched_at, send-time indexes
+│   └── step10.sql                        # Step 10: template_text, variable_columns, variable_data
 ├── .env.example                          # Environment variable template
 ├── .gitignore                            # Ignores node_modules, .next, and .env* (except .env.example)
 ├── package.json                          # Scripts and dependencies
@@ -196,7 +197,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    6. `supabase/step6.sql` — *(required for direct & scheduled sending)* adds `scheduled_at`, `wa_message_id`, `send_error`, extends allowed statuses (`scheduled`, `failed`), and adds the partial due-schedule index.
    7. `supabase/step7.sql` — reduces statuses to `draft`, `scheduled`, and `sent`.
    8. `supabase/step8.sql` — adds `batch_id` and `batch_pos` so multi-recipient saves show as one batch.
-   9. `supabase/step9.sql` — *(required before deploying this version)* allows the `unscheduled` status, adds `dispatched_at` for the send cooldown, and adds two indexes.
+   9. `supabase/step9.sql` — allows the `unscheduled` status, adds `dispatched_at` for the send cooldown, and adds two indexes.
+  10. `supabase/step10.sql` — *(required before deploying this version)* adds `template_text`, `variable_columns`, and `variable_data` so a draft's variable table can be edited later.
 
 2. **Configure invite-only authentication:**
    - Go to **Authentication → Sign In / Providers** (or **Authentication → Settings**) and turn **OFF** *"Allow new users to sign up"*.

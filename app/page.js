@@ -12,7 +12,7 @@ import ResetButton from './ResetButton';
 import { groupDrafts, batchItems, formatBatchRecipients, countBatchStatuses, formatBatchIds, isDuplicateDraft } from '../lib/drafts';
 import Direct from './Direct';
 import GatewayStatus from './GatewayStatus';
-import { parseCsv, headerVariables, placeholders, buildCsvTemplate, fill, MAX_ROWS, hasPhoneHeader, analyzeTableRecipients, formatValidRecipients } from '../lib/batch';
+import { parseCsv, headerVariables, placeholders, buildCsvTemplate, fill, MAX_ROWS, hasPhoneHeader, analyzeTableRecipients, formatValidRecipients, stripPhoneFromData, serializeVariableTable, parseModalVariableTable } from '../lib/batch';
 import Overview from './Overview';
 import Guide from './Guide';
 import PageHeader from './PageHeader';
@@ -77,8 +77,15 @@ function BatchStatus({ items }) {
   </span>;
 }
 
+// The columns an edit in the pop-up can change.
+const editable = ['final_text', 'template_text', 'variable_columns', 'variable_data'];
+const snapshot = (x) => Object.fromEntries(editable.map((k) => [k, x[k] ?? null]));
+// The database returns variable_data with its keys in another order, so compare with the keys sorted.
+const stable = (v) => JSON.stringify(v, (key, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort()) : value);
+const braced = (list) => list.map((x) => `{{${x}}}`).join(', ');
+
 // items holds one message, or every message of a batch. siblings is the whole batch even when only one row is open.
-function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSendStart, onSendComplete, changeMany, edit, reload, onClose, say, focusId, gatewayOffline, onGatewayOffline }) {
+function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSendStart, onSendComplete, changeMany, edit, reload, onClose, say, focusId, highlightId, gatewayOffline, onGatewayOffline }) {
   const [schedulingBusy, setSchedulingBusy] = useState(false);
   const sched = { schedulingBusy, gatewayOffline, onGatewayOffline, onScheduleStart: () => setSchedulingBusy(true), onScheduleEnd: () => setSchedulingBusy(false) };
   const { t } = usePrefs();
@@ -89,35 +96,103 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
   const lock = items.some((x) => sendingIds.has(x.id)) ? 'drafts.lockSending'
     : siblings.length > 1 && siblings.some((x) => x.status === 'scheduled') ? 'drafts.lockScheduled'
     : !batch && !m.imported && m.status === 'sent' ? 'drafts.lockSent' : null;
-  // Decided on open: one shared text for the whole batch, or a personal text per recipient.
-  const [uniform] = useState(() => items.every((x) => x.final_text === m.final_text));
+  // One shared text for the whole batch, or a personal text per recipient. Set on open and when the table fills the texts.
+  const [uniform, setUniform] = useState(() => items.every((x) => x.final_text === m.final_text));
   const [picked, setPicked] = useState(focusId || m.id);
   const current = items.find((x) => x.id === picked) || m;
   // What is typed lives here, so a reload cannot overwrite it.
   const [texts, setTexts] = useState({});
   const textOf = (x) => texts[x.id] ?? x.final_text;
-  const saved = useRef(Object.fromEntries(items.map((x) => [x.id, x.final_text])));
+  const saved = useRef(Object.fromEntries(items.map((x) => [x.id, snapshot(x)])));
   const latest = useRef({ ...saved.current });
-  const write = (value) => {
+
+  // The variable table: on when this draft was saved from one.
+  const [initial] = useState(() => ({
+    on: !m.imported && items.some((x) => x.variable_data && Object.keys(x.variable_data).length > 0),
+    table: serializeVariableTable(items),
+    noTemplate: batch && !items.some((x) => x.template_text) && !items.every((x) => x.final_text === m.final_text),
+  }));
+  const [useTable, setUseTable] = useState(initial.on);
+  const [table, setTable] = useState(initial.table);
+  // The text with {{variables}}, shared by every recipient. null until there is one.
+  const [template, setTemplate] = useState(() => items.find((x) => x.template_text)?.template_text ?? null);
+  const shownTemplate = template ?? textOf(current);
+  // Something typed that could not be applied because the table has a problem.
+  const [unapplied, setUnapplied] = useState(false);
+
+  // The table has no phone column, so {{phone}} takes the recipient's own number.
+  const filled = (text, row, i) => fill(text, { ...row, phone: `+${items[i].phone_e164}` });
+  function readTable(raw, text) {
+    // No table and no {{variables}}: this is plain text.
+    if (!raw.trim() && !placeholders(text).length) return { plain: true, problems: [] };
+    const { error, count, rows: data } = parseModalVariableTable(raw, items.length);
+    if (error) return { problems: [{ tone: error === 'drafts.phoneHeaderNotAllowed' ? 'error' : 'warning', msg: [error, { n: items.length, count }] }] };
+    const absent = placeholders(text).filter((v) => v !== 'phone' && !(v in data[0]));
+    const problems = absent.length ? [{ tone: 'warning', msg: ['compose.missingColumns', { list: braced(absent) }] }] : [];
+    data.forEach((row, i) => {
+      const empty = [...new Set(filled(text, row, i).missing.filter((v) => !absent.includes(v.toLowerCase())))];
+      if (empty.length) problems.push({ tone: 'warning', msg: ['drafts.tableRecipient', { n: i + 1, problem: t('compose.missing', { fields: empty.join(', ') }) }] });
+    });
+    return { rows: data, problems };
+  }
+  const problems = useTable ? readTable(table, shownTemplate).problems : [];
+
+  const put = (patches) => {
+    Object.assign(latest.current, patches);
+    setTexts((list) => ({ ...list, ...Object.fromEntries(Object.entries(patches).map(([id, patch]) => [id, patch.final_text])) }));
+    for (const [id, patch] of Object.entries(patches)) edit([id], patch.final_text);
+  };
+  // Typing a plain message drops the template, which no longer describes it.
+  const writePlain = (value) => {
     const targets = uniform ? ids : [current.id];
-    const patch = Object.fromEntries(targets.map((id) => [id, value]));
-    Object.assign(latest.current, patch);
-    setTexts((s) => ({ ...s, ...patch }));
-    edit(targets, value);
+    if (targets.length === items.length) setTemplate(null);
+    setUnapplied(false);
+    put(Object.fromEntries(targets.map((id) => [id, { final_text: value, template_text: null, variable_columns: null, variable_data: null }])));
   };
+  // Fills every recipient's message from the template and the table. An invalid table changes nothing.
+  function applyTable(text, raw, fromTable) {
+    const result = readTable(raw, text);
+    if (result.plain) return writePlain(text);
+    // A batch with separate texts and no {{variables}} keeps them while only the table is typed.
+    if (fromTable && template === null && !placeholders(text).length && !uniform) return;
+    setTemplate(text);
+    setUnapplied(result.problems.length > 0);
+    if (result.problems.length) return;
+    const columns = headerVariables(raw);
+    const patches = Object.fromEntries(items.map((x, i) => [x.id,
+      { final_text: filled(text, result.rows[i], i).text, template_text: text, variable_columns: columns, variable_data: result.rows[i] }]));
+    setUniform(new Set(Object.values(patches).map((p) => p.final_text)).size === 1);
+    put(patches);
+  }
+
   // Saved on blur and again on close, because closing with Escape never blurs the field. Never trimmed.
-  const commit = async () => {
-    const changed = new Map();
-    for (const [id, text] of Object.entries(latest.current)) {
-      if (text !== saved.current[id]) changed.set(text, [...(changed.get(text) || []), id]);
+  const queue = useRef(Promise.resolve());
+  const commit = () => {
+    // A half-typed template or a broken table must not be stored: go back to what is saved.
+    if (problems.length) {
+      const back = ids.filter((id) => latest.current[id].final_text !== saved.current[id].final_text);
+      if (back.length) put(Object.fromEntries(back.map((id) => [id, saved.current[id]])));
+      latest.current = { ...saved.current };
+      return;
     }
-    for (const [text, list] of changed) {
-      const before = list.map((id) => saved.current[id]);
-      list.forEach((id) => { saved.current[id] = text; });
-      if (!await changeMany(list, { final_text: text })) list.forEach((id, i) => { saved.current[id] = before[i]; });
-    }
+    const todo = ids.filter((id) => stable(latest.current[id]) !== stable(saved.current[id]));
+    if (!todo.length) return;
+    const patches = Object.fromEntries(todo.map((id) => [id, latest.current[id]]));
+    const before = Object.fromEntries(todo.map((id) => [id, saved.current[id]]));
+    Object.assign(saved.current, patches);
+    // One save at a time, so an older one cannot land after a newer one.
+    queue.current = queue.current.then(async () => {
+      if (!await changeMany(todo, (id) => patches[id])) Object.assign(saved.current, before);
+    });
   };
-  const close = () => { commit(); onClose(); };
+  const toggleTable = () => { commit(); setUseTable(!useTable); };
+  const [resetDue, setResetDue] = useState(false);
+  const resetTable = () => { setTable(initial.table); applyTable(shownTemplate, initial.table, true); setResetDue(true); };
+  useEffect(() => { if (resetDue) { setResetDue(false); commit(); } }, [resetDue]);
+  const close = () => {
+    if (useTable && unapplied && !confirm(t('drafts.confirmDiscardTable'))) return;
+    commit(); onClose();
+  };
   useEffect(() => {
     const key = (e) => e.key === 'Escape' && close();
     document.addEventListener('keydown', key);
@@ -153,26 +228,38 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
         </div>
         <button type="button" className="modal-close" autoFocus aria-label={t('common.close')} title={t('common.close')} onClick={close}>×</button>
       </div>
+      {!m.imported && <div className="modal-toggle"><Toggle label={t('drafts.variableTableEdit')} on={useTable} disabled={!!lock} onToggle={toggleTable} /></div>}
+      {useTable && <div className="draft-table">
+        <div className="field-head is-row">
+          <label htmlFor="draft-variable-table">{t('field.variableTable')}</label>
+          <ResetButton disabled={!!lock || table === initial.table} onReset={resetTable} />
+        </div>
+        <textarea id="draft-variable-table" rows="4" spellCheck="false" disabled={!!lock} placeholder={'name,company\nSari,Toko Maju'} value={table}
+          onChange={(e) => { setTable(e.target.value); applyTable(shownTemplate, e.target.value, true); }} onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()} />
+        {problems.slice(0, 5).map((p, i) => <p className={`alert tone-${p.tone}`} role="alert" key={i}><ToneIcon tone={p.tone} /><span>{t(...p.msg)}</span></p>)}
+        {initial.noTemplate && <p className="alert tone-warning"><InfoCircleIcon /><span>{t('drafts.noTemplate')}</span></p>}
+        {batch && <p className="hint draft-table-hint">{t('drafts.tableOrderHint')}</p>}
+      </div>}
       <div className="modal-edit-head">
-        <span className="field-head">{t('common.edit')}</span>
-        {!uniform && batch && <label className="field-label">{t('drafts.batchRecipient')}
+        <span className="field-head">{t('drafts.message')} <span className="req-star" aria-hidden="true">*</span></span>
+        {batch && (!uniform || useTable) && <label className="field-label">{t('drafts.batchRecipient')}
           <select value={current.id} onChange={(e) => setPicked(e.target.value)}>
             {items.map((x, i) => <option key={x.id} value={x.id}>{i + 1}. {formatContact(names[x.phone_e164], x.phone_e164)}</option>)}
           </select>
         </label>}
       </div>
       {lock && <p className="alert tone-warning" id="edit-lock"><InfoCircleIcon /><span>{t(lock)}</span></p>}
-      <div className="field-label">{t('drafts.message')} <span className="req-star" aria-hidden="true">*</span></div>
       <div className={lock ? 'compose-edit-wrap is-locked' : 'compose-edit-wrap'}>
         {/* Enter and Shift+Enter both add a line; neither reaches a dialog or button handler. */}
         <textarea aria-required="true" aria-label={t('drafts.message')} aria-describedby={lock ? 'edit-lock' : undefined} disabled={!!lock}
-          value={textOf(current)} onChange={(e) => write(e.target.value)} onBlur={commit}
+          value={useTable ? shownTemplate : textOf(current)} onChange={(e) => useTable ? applyTable(e.target.value, table) : writePlain(e.target.value)} onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()} />
       </div>
       <span className="field-head">{t('compose.preview')}</span>
       <div className="bubble"><div className="preview">{format(textOf(current))}</div></div>
       {!m.imported && (batch ? <div className="batch-recipients-list">
-        {items.map((x, i) => <div className="batch-recipient-block" key={x.id}>
+        {items.map((x, i) => <div className={highlightId === x.id ? 'batch-recipient-block is-highlighted' : 'batch-recipient-block'} id={`recipient-${x.id}`} key={x.id}>
           <div className="batch-recipient-head">
             <span className="batch-recipient-name">{i + 1}. {formatContact(names[x.phone_e164], x.phone_e164)} <span className="message-id">#{shortId(x.id)}</span></span>
             <b className={`status-pill is-${x.status}`}>{t(`status.${x.status}`)}</b>
@@ -211,8 +298,9 @@ function ScheduleAll({ items, rows, textOf, onSendStart, onSendComplete, reload,
         if (!sent) r = await post('/api/schedule', { scheduledAt: new Date(Math.max(base, Date.now() + 2000)).toISOString(), autoShift: true });
         const d = await r.json();
         if (!r.ok) { if (d.gatewayOffline) onGatewayOffline(); say(d.error); break; }
-        if (d.shiftedByMs > 1000 && !now) say(['note.shifted', { id, duration: formatShiftDuration(d.shiftedByMs, lang) }]);
-        say([sent ? 'note.sent' : 'note.scheduled', { id }]);
+        const target = { kind: 'message', id: x.id };
+        if (d.shiftedByMs > 1000 && !now) say({ text: ['note.shifted', { id, duration: formatShiftDuration(d.shiftedByMs, lang) }], target });
+        say({ text: [sent ? 'note.sent' : 'note.scheduled', { id }], target });
       } catch { onGatewayOffline(); say('schedule.gatewayOffline'); break; }
       finally { onSendComplete(x.id); reload(x.id); }
     }
@@ -250,7 +338,7 @@ function Toast({ toast, onGone }) {
 // A warning or result shown under "Write 3 options".
 function ComposeAlert({ alert }) {
   const { t } = usePrefs();
-  return <p className={`alert tone-${alert.tone}${alert.msg === 'compose.csvEmpty' ? ' var-table-note' : ''}`}>
+  return <p className={`alert tone-${alert.tone}`}>
     <ToneIcon tone={alert.tone} /><span>{noticeText(t, alert)}</span>
   </p>;
 }
@@ -311,6 +399,7 @@ export default function Dashboard() {
   tabRef.current = tab;
   const seq = useRef(0);
   // Shows a toast. Only Compose and Drafts keep logs. Safe to call from the polling timer.
+  // page = null shows the toast without logging it.
   const say = (input, page = tabRef.current) => {
     if (!input || /AbortError/.test(String(input))) return;
     const entry = { ...notice(input), id: ++seq.current, time: Date.now() };
@@ -358,7 +447,7 @@ export default function Dashboard() {
     try {
       const r = await fetch('/api/distill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
       const d = await r.json();
-      say(r.ok ? ['profiles.rewritten', { name: profiles.find((x) => x.id === id)?.name }] : d.error, 'Style Profiles');
+      say(r.ok ? { text: ['profiles.rewritten', { name: profiles.find((x) => x.id === id)?.name }], target: { kind: 'profile', id } } : d.error, 'Style Profiles');
       if (r.ok) loadProfiles();
     } catch { say('common.noServer'); }
   }
@@ -402,7 +491,7 @@ export default function Dashboard() {
   const noColumn = tableActive ? placeholders(text).filter((v) => !(v in table[0])) : [];
   const unfilled = tableActive ? [] : placeholders(text);
   const targets = tableActive
-    ? validPeople.map((r) => ({ phone: r.phone, text: r.text, generated: fill(original, r.data).text }))
+    ? validPeople.map((r) => ({ phone: r.phone, text: r.text, generated: fill(original, r.data).text, data: r.data }))
     : phones.map((phone) => ({ phone, text, generated: original }));
   const profile = profiles.find((p) => p.id === form.profile);
   const tone = profile?.default_tone || form.tone;
@@ -411,7 +500,7 @@ export default function Dashboard() {
 
   async function load({ silent = false } = {}) {
     const call = ++loadSeq.current;
-    const report = (key, id) => say([key, { id: shortId(id) }], 'Drafts');
+    const report = (key, id) => say({ text: [key, { id: shortId(id) }], target: { kind: 'message', id } }, 'Drafts');
     // First mark any scheduled message whose time passed without sending, so the list read below is current.
     // The filters mean only one of several overlapping loads gets, and reports, each message.
     const { data: gone, error: failed } = await db().from('messages').update({ status: 'unscheduled', send_error: TIMEFRAME_ERROR })
@@ -422,7 +511,7 @@ export default function Dashboard() {
       watched.current.delete(id);
       report('note.unscheduled', id);
     }
-    const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, created_at, opened_at, sent_at, dispatched_at, compose_duration_ms, scheduled_at, wa_message_id, send_error, batch_id, batch_pos').order('created_at', { ascending: false });
+    const { data, error } = await db().from('messages').select('id, phone_e164, prompt_input, generated_text, final_text, status, use_for_training, imported, style_profile_id, created_at, opened_at, sent_at, dispatched_at, compose_duration_ms, scheduled_at, wa_message_id, send_error, batch_id, batch_pos, template_text, variable_columns, variable_data').order('created_at', { ascending: false });
     // An older answer that arrives late must not overwrite a newer one.
     if (call !== loadSeq.current) return;
     if (error) return quiet(error) ? undefined : say(error.message);
@@ -495,23 +584,32 @@ export default function Dashboard() {
       batch_id: batchId, batch_pos: batchId ? i : null,
       phone_e164: x.phone, prompt_input: form.prompt, incoming_context: form.incoming,
       generated_text: x.generated, final_text: x.text, status: 'draft', use_for_training: train, style_profile_id: form.profile || null,
+      // Kept so the draft's variable table can be edited later. The phone number is not part of it.
+      template_text: tableActive ? text : null, variable_columns: tableActive ? variables : null, variable_data: tableActive ? stripPhoneFromData(x.data) : null,
       compose_duration_ms: started.current ? Math.min(Date.now() - started.current, 2000000000) : null }))).select('id, phone_e164, final_text');
     data?.forEach((m) => { made.current[m.phone_e164 + m.final_text] = m.id; });
     if (!error) started.current = 0;
     setSaving(false);
-    compose(error ? error.message : fresh.length === 1 ? 'note.draftSaved' : ['note.batchSaved', { n: fresh.length }]);
+    compose(error ? error.message : fresh.length === 1 ? { text: 'note.draftSaved', target: { kind: 'message', id: data[0].id } }
+      : { text: ['note.batchSaved', { n: fresh.length }], target: { kind: 'batch', id: batchId } });
     load();
   }
-  // Updates the rows, or deletes them when there is no patch.
+  // Updates the rows, or deletes them when there is no patch. A patch can also be a function of the row id.
   async function changeMany(ids, patch) {
+    const of = typeof patch === 'function' ? patch : () => patch;
+    const first = patch && of(ids[0]);
     // What the user does here is reported here, not again by the next poll.
-    if (!patch || patch.status) ids.forEach((id) => watched.current.delete(id));
-    if (patch) setRows((list) => list.map((r) => ids.includes(r.id) ? { ...r, ...patch } : r));
-    const q = db().from('messages');
-    const { error } = await (patch ? q.update(patch) : q.delete()).in('id', ids);
-    const key = !patch ? 'note.deleted' : patch.status === 'sent' ? 'note.sent' : 'final_text' in patch ? 'note.edited' : null;
+    if (!patch || first.status) ids.forEach((id) => watched.current.delete(id));
+    if (patch) setRows((list) => list.map((r) => ids.includes(r.id) ? { ...r, ...of(r.id) } : r));
+    // One request for all the rows that get the same change.
+    const groups = new Map();
+    if (patch) for (const id of ids) { const same = JSON.stringify(of(id)); groups.set(same, [...(groups.get(same) || []), id]); }
+    const q = () => db().from('messages');
+    const results = await Promise.all(patch ? [...groups.values()].map((list) => q().update(of(list[0])).in('id', list)) : [q().delete().in('id', ids)]);
+    const error = results.find((r) => r.error)?.error;
+    const key = !patch ? 'note.deleted' : first.status === 'sent' ? 'note.sent' : first.status === 'draft' ? 'note.markedDraft' : 'final_text' in first ? 'note.edited' : null;
     if (error) say(error.message, 'Drafts');
-    else if (key) ids.forEach((id) => say([key, { id: shortId(id) }], 'Drafts'));
+    else if (key) ids.forEach((id) => say({ text: [key, { id: shortId(id) }], ...(patch && { target: { kind: 'message', id } }) }, 'Drafts'));
     load();
     return !error;
   }
@@ -527,10 +625,43 @@ export default function Dashboard() {
   const shown = groupDrafts(own).filter((g) => (filter === 'all' || g.items.some((m) => m.status === filter))
     && (byPhone === 'all' || g.items.some((m) => m.phone_e164 === byPhone))
     && (byProfile === 'all' || g.items.some((m) => m.style_profile_id === byProfile)));
-  const showMessages = ({ phone = 'all', profile = 'all' }) => {
-    setFilter('all'); setPhoneFilter(phone); setProfileFilter(profile);
+  const showMessages = ({ phone = 'all', profile = 'all', status = 'all' }) => {
+    setFilter(status); setPhoneFilter(phone); setProfileFilter(profile);
     navigateToTab('Drafts');
   };
+  // A message in a batch opens the whole batch.
+  const openMessage = (id, source) => {
+    const m = rows.find((x) => x.id === id);
+    const whole = m?.batch_id && !m.imported && batchItems(rows, m.batch_id).length > 1;
+    setActiveModal(whole ? { type: 'batch', batchId: m.batch_id, focusId: id, source } : { type: 'single', id, source });
+    return whole;
+  };
+  // The entry a log click scrolls to and lights up for a moment.
+  const [highlight, setHighlight] = useState(null);
+  useEffect(() => {
+    if (!highlight) return;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(`${highlight.kind}-${highlight.id}`)?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' });
+    const timer = setTimeout(() => setHighlight(null), 2000);
+    return () => clearTimeout(timer);
+  }, [highlight]);
+  function onClickLog({ target: { kind, id } }, button) {
+    const gone = () => say('logs.itemUnavailable', null);
+    if (kind === 'message' || kind === 'batch') {
+      const found = kind === 'batch' ? batchItems(rows, id).length : rows.some((r) => r.id === id && !r.imported);
+      if (!found) return gone();
+      if (tab === 'Overview' || tab === 'Compose') navigateToTab('Drafts');
+      opener.current = button;
+      if (kind === 'batch') setActiveModal({ type: 'batch', batchId: id, source: 'Drafts' });
+      else if (openMessage(id, 'Drafts')) setHighlight({ kind: 'recipient', id });
+      return;
+    }
+    if (!(kind === 'contact' ? contacts : profiles).some((x) => x.id === id)) return gone();
+    const page = kind === 'contact' ? 'Contacts' : 'Style Profiles';
+    if (tab !== page) navigateToTab(page);
+    setHighlight({ kind, id });
+  }
+  const highlighted = (kind) => highlight?.kind === kind ? highlight.id : null;
   const modalItems = !activeModal ? []
     : activeModal.type === 'batch' ? batchItems(rows, activeModal.batchId)
     : rows.filter((m) => m.id === activeModal.id);
@@ -543,16 +674,15 @@ export default function Dashboard() {
   const clearLogs = () => setLogsByPage((all) => tab === 'Overview'
     ? Object.fromEntries(Object.keys(all).map((page) => [page, []]))
     : { ...all, [tab]: [] });
-  const list = (v) => v.map((x) => `{{${x}}}`).join(', ');
   const warn = (field, text) => ({ tone: 'warning', field, text });
   const warnings = [
     ...(phoneOff ? [] : bad.map(({ row, list: wrong }) => warn(row > 1 ? ['field.numbersN', { n: row }] : 'field.numbers', ['compose.badNumbers', { list: wrong.join(', ') }]))),
     useVariables && (variablesInput.trim() || fileName) && !tableActive && warn('field.variableTable', 'compose.csvEmpty'),
     tableActive && !('phone' in table[0]) && warn('field.variableTable', 'compose.needPhone'),
     table.length > MAX_ROWS && warn(fileName ? 'field.csv' : 'field.variableTable', ['compose.csvLimit', { n: table.length }]),
-    noColumn.length > 0 && warn('field.variableTable', ['compose.missingColumns', { list: list(noColumn) }]),
+    noColumn.length > 0 && warn('field.variableTable', ['compose.missingColumns', { list: braced(noColumn) }]),
     ...(tableActive ? people.filter((r) => r.problem).map((r) => warn('field.variableTable', ['compose.row', { n: r.line, problem: t(`compose.${r.problem}`, { fields: r.missing.join(', '), dial: r.dial }) }])) : []),
-    options.length > 0 && unfilled.length > 0 && warn('field.insertVariable', ['compose.unfilled', { list: list(unfilled) }]),
+    options.length > 0 && unfilled.length > 0 && warn('field.insertVariable', ['compose.unfilled', { list: braced(unfilled) }]),
   ].filter(Boolean);
   // A result is dropped once what it complained about is fixed.
   const fixed = alert && ((alert.field === 'field.prompt' && form.prompt.trim()) || (alert.msg === 'compose.needNumber' && targets.length));
@@ -655,9 +785,9 @@ export default function Dashboard() {
             onChange={(e) => { started.current ||= Date.now(); setVariablesInput(e.target.value); }} /></p>
           <p className="hint">{t('compose.variablesHint')}{useCsv && ` ${t('compose.variablesCsvHint')}`}</p>
           {under('field.variableTable', 'field.csv')}
-          {(variablesInput.trim() || fileName) && <div role="status">
+          {tableActive && <div role="status" className="var-table-status">
             {detectedCountry && <p className="hint var-table-note">{t('compose.currentCountryCode', { dial: `+${detectedCountry.dial}` })}</p>}
-            <p className="hint var-table-note">{tableActive ? t('compose.validRecipients', { list: formatValidRecipients(validPeople, t) }) : t('compose.csvEmpty')}</p>
+            <p className="hint var-table-note">{t('compose.validRecipients', { list: formatValidRecipients(validPeople, t) })}</p>
           </div>}
         </>}
         <div className="field-head">
@@ -744,26 +874,34 @@ export default function Dashboard() {
           </span>
         </button>
         </Fragment>)}
-      </> : tab === 'Contacts' ? <Contacts draft={contactsDraft} setDraft={setContactsDraft} contacts={contacts} country={prefs.country} reload={loadContacts} say={say} go={navigateToTab} onShowMessages={(c) => showMessages({ phone: c.phone_e164 })} />
+      </> : tab === 'Contacts' ? <Contacts highlightId={highlighted('contact')} draft={contactsDraft} setDraft={setContactsDraft} contacts={contacts} country={prefs.country} reload={loadContacts} say={say} go={navigateToTab} onShowMessages={(c) => showMessages({ phone: c.phone_e164 })} />
       : tab === 'Settings' ? <Settings values={prefs} choices={choices} onSaved={apply} say={say} guard={settingsGuard} />
-      : tab === 'Style Profiles' ? <Profiles draft={profilesDraft} setDraft={setProfilesDraft} profiles={profiles} messages={rows} tones={choices.tone} go={navigateToTab} reload={loadProfiles} distill={distill} say={say} onShowMessages={(id) => showMessages({ profile: id })} />
+      : tab === 'Style Profiles' ? <Profiles highlightId={highlighted('profile')} draft={profilesDraft} setDraft={setProfilesDraft} profiles={profiles} messages={rows} tones={choices.tone} go={navigateToTab} reload={loadProfiles} distill={distill} say={say} onShowMessages={(id) => showMessages({ profile: id })} />
       : tab === 'Training Data' ? <Training draft={trainingDraft} setDraft={setTrainingDraft} messages={rows} profiles={profiles} reload={load} say={say} />
       : tab === 'Guide' ? <Guide go={navigateToTab} />
-      : <Overview messages={rows} go={navigateToTab} />}
+      : <Overview messages={rows} contacts={contacts} profiles={profiles} gateway={gateway} go={navigateToTab} onShowStatus={(status) => showMessages({ status })} />}
     </main>
     {hasLogs && <details className="right-panel logs-panel" open>
-      <summary>{t('logs.title')}</summary>
+      <summary className="logs-summary">
+        <span className="logs-summary-title">{t('logs.title')}</span>
+        {/* Inside the summary so it stays visible when folded; the click must not fold the panel. */}
+        <button type="button" className="logs-clear" disabled={!pageLogs.length} onClick={(e) => { e.preventDefault(); e.stopPropagation(); clearLogs(); }}>
+          {t(tab === 'Overview' ? 'logs.clearAll' : 'logs.clear')}
+        </button>
+      </summary>
       <p className="hint">{t(tab === 'Overview' ? 'logs.descriptionAll' : 'logs.description')}</p>
-      <button type="button" className="logs-clear" disabled={!pageLogs.length} onClick={clearLogs}>{t(tab === 'Overview' ? 'logs.clearAll' : 'logs.clear')}</button>
-      {!pageLogs.length ? <p className="logs-empty">{t('logs.empty')}</p> : <ol>{pageLogs.map((x) => <li key={x.id} className={`tone-${x.tone}`}><time>{formatTime(x.time, lang)}</time><span className="log-line"><ToneIcon tone={x.tone} /><span>{noticeText(t, x)}</span></span></li>)}</ol>}
+      {!pageLogs.length ? <p className="logs-empty">{t('logs.empty')}</p> : <ol>{pageLogs.map((x) => {
+        const entry = <><time>{formatTime(x.time, lang)}</time><span className="log-line"><ToneIcon tone={x.tone} /><span>{noticeText(t, x)}</span></span></>;
+        return <li key={x.id} className={`tone-${x.tone}`}>
+          {x.target ? <button type="button" className="log-item-btn" onClick={(e) => onClickLog(x, e.currentTarget)}>{entry}</button> : <span className="log-item-btn is-static">{entry}</span>}
+        </li>;
+      })}</ol>}
     </details>}
     {tab === 'Training Data' && <TrainingSavedPanel messages={rows} change={change} go={navigateToTab}
-      onOpenMessage={(id, el) => { opener.current = el; const m = rows.find((x) => x.id === id);
-        setActiveModal(m?.batch_id && !m.imported && batchItems(rows, m.batch_id).length > 1
-          ? { type: 'batch', batchId: m.batch_id, focusId: id, source: 'Training Data' } : { type: 'single', id, source: 'Training Data' }); }} />}
+      onOpenMessage={(id, el) => { opener.current = el; openMessage(id, 'Training Data'); }} />}
     </div>
     </div>
-    {modalItems.length > 0 && <DraftModal key={activeModal.batchId || activeModal.id} focusId={activeModal.focusId} items={modalItems} names={names} profiles={profiles}
+    {modalItems.length > 0 && <DraftModal key={activeModal.batchId || activeModal.id} focusId={activeModal.focusId} highlightId={highlighted('recipient')} items={modalItems} names={names} profiles={profiles}
       siblings={modalBatch ? batchItems(rows, modalBatch) : modalItems} rows={rows}
       sendingIds={sendingIds} onSendStart={onSendStart} onSendComplete={onSendComplete}
       say={(msg) => say(msg, 'Drafts')} changeMany={changeMany} edit={editRows}

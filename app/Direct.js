@@ -30,7 +30,9 @@ export default function Direct({ body, status, at, error, onDone, onSendStart, o
   // Presets were already moved clear, so only a time typed by hand can conflict here.
   const conflict = picked > Date.now() && preset?.value !== when && isInsideCooldownWindow(picked, occupied)
     ? earliestFreeMinute(picked, occupied) : null;
-  const note = (key, vars) => say?.([key, { id: shortId(body.messageId), ...vars }]);
+  // Cooldown warnings are only information; the rest open their message when clicked in the logs.
+  const note = (key, vars) => say?.({ text: [key, { id: shortId(body.messageId), ...vars }],
+    ...(!key.startsWith('note.cooldown') && { target: { kind: 'message', id: body.messageId } }) });
 
   async function send() {
     if (sending) return say?.('send.wait');

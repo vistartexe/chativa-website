@@ -10,7 +10,7 @@ import ResetButton from './ResetButton';
 import { usePrefs } from './PrefsProvider';
 const empty = { display_name: '', phone_e164: '', tags: '', notes: '' };
 
-export default function Contacts({ draft, setDraft, contacts, country, reload, say, go, onShowMessages }) {
+export default function Contacts({ draft, setDraft, contacts, country, reload, say, go, onShowMessages, highlightId }) {
   const { t } = usePrefs();
   const { form, picked } = draft;
   const [err, setErr] = useState(null);
@@ -44,9 +44,14 @@ export default function Contacts({ draft, setDraft, contacts, country, reload, s
     if (name && contacts.some((c) => c.id !== form.id && c.display_name?.trim().toLowerCase() === name)) return fail('display_name', 'contacts.errDuplicateName');
     const row = { display_name: form.display_name, phone_e164: phone, notes: form.notes, tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean) };
     const q = db().from('contacts');
-    const { error } = await (form.id ? q.update(row).eq('id', form.id) : q.insert(row));
+    const { data, error } = await (form.id ? q.update(row).eq('id', form.id) : q.insert(row).select('id').single());
     if (error) return fail(error.code === '23505' ? 'phone_e164' : 'notes', error.code === '23505' ? 'contacts.duplicate' : error.message);
-    reset(); say([form.id ? 'contacts.edited' : 'contacts.added', { who: formatContact(row.display_name, phone) }]); reload();
+    // An edit is reported under the name and number the contact had before.
+    const existing = form.id ? contacts.find((c) => c.id === form.id) : null;
+    const who = existing ? formatContact(existing.display_name, existing.phone_e164) : formatContact(row.display_name, phone);
+    reset();
+    say({ text: [form.id ? 'contacts.edited' : 'contacts.added', { who }], target: { kind: 'contact', id: form.id || data.id } });
+    reload();
   }
   async function remove({ id, display_name, phone_e164 }) {
     if (!confirm(t('contacts.confirmDelete'))) return;
@@ -73,7 +78,7 @@ export default function Contacts({ draft, setDraft, contacts, country, reload, s
       {form.id && <button onClick={reset}>{t('common.cancel')}</button>}
     </div>
     {!contacts.length && <p><span>{t('contacts.empty')}</span><button className="inline-action" onClick={() => go('Compose')}>{t('common.goTo', { page: t('page.Compose') })}</button></p>}
-    {contacts.map((c) => <section className="contact-item" key={c.id}>
+    {contacts.map((c) => <section className={highlightId === c.id ? 'contact-item is-highlighted' : 'contact-item'} id={`contact-${c.id}`} key={c.id}>
       <h3>{formatContact(c.display_name, c.phone_e164)}</h3>
       {c.tags.length > 0 && <div className="contact-tags">{c.tags.map((tag, i) => <span className="contact-tag-pill" key={i}>{tag}</span>)}</div>}
       {c.notes && <p className="contact-notes">{c.notes}</p>}
