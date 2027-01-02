@@ -417,7 +417,7 @@ button.btn-orange:hover:not(:disabled) { background: #c2410c; border-color: #c24
 @media (max-width:420px){.profile-add-row .field-label:first-child{white-space:normal}}
 .info-tip{align-items:center;justify-content:center;width:16px;height:16px;line-height:1}
 .info-tip svg{display:block}
-.training-export-note .info-tip{transform:translateY(-2px)}
+.training-export-note .info-tip,.profile-meta-note .info-tip{transform:translateY(-2px)}
 
 .page-head{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:12px}.page-head::after{grid-column:1}
 .drafts-refresh-btn{display:inline-flex;align-items:center;gap:5px;height:28px;min-height:0;margin:0;padding:4px 10px;font-size:12.5px;line-height:1;flex-shrink:0}
@@ -476,3 +476,62 @@ button.stat-card:not(:disabled):hover{border-color:var(--go);filter:none}
 .login-card .login-field input{width:100%;margin:0;text-align:left}
 .login-card .login-form .submit{margin-top:4px}
 .login-card .login-error{margin:0;text-align:center}
+
+/* Same dotted canvas as the login page. On .shell so it stays still while a tab animates in. */
+.shell{min-height:100dvh;background:radial-gradient(color-mix(in srgb,var(--go) 14%,transparent) 1.2px,transparent 1.3px) 0 0/22px 22px,radial-gradient(ellipse at 50% 25%,color-mix(in srgb,var(--go) 9%,transparent),transparent 70%);background-color:var(--paper);background-attachment:fixed}
+
+.overview{display:flex;flex-direction:column;gap:10px}
+.ov-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ov-grid.is-hero{grid-template-columns:2fr 1fr 1fr}
+.ov-grid.is-tiles{align-content:start}
+.ov-panel{min-width:0;padding:12px 14px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.ov-panel h3{margin-top:0}
+.overview progress{width:100%;accent-color:var(--go)}
+.overview .is-sent{color:#15803d}.overview .is-draft{color:#c2410c}.overview .is-scheduled{color:#1d4ed8}.overview .is-unscheduled{color:var(--tone-error-fg)}.overview .is-created{color:var(--muted)}
+.overview .stat-card.accent{border-left:4px solid currentColor}
+.overview .stat-card.accent .stat-card-value{color:var(--ink)}
+.ov-donut{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.ov-donut svg{width:130px}
+.ov-donut circle{fill:none;stroke:currentColor;stroke-width:5}
+.ov-donut .ov-track{stroke:var(--line)}
+.ov-donut text{fill:var(--ink);font-size:7px;font-weight:800}
+.ov-donut ul{list-style:none;margin:0;padding:0}
+.ov-key{display:inline-block;width:9px;height:9px;margin:0 5px;border-radius:2px;background:currentColor}
+.ov-bars{width:100%}
+.ov-bars rect[class]{fill:currentColor}
+.ov-bars line{stroke:var(--line)}
+.ov-bars text{fill:var(--muted);font-size:9px}
+.ov-profile{display:grid;grid-template-columns:1fr auto;gap:4px;width:100%;margin-bottom:8px;padding:6px 0;background:none;color:var(--ink);text-align:left}
+.ov-profile progress{grid-column:1/-1}
+@container (max-width:620px){.ov-grid,.ov-grid.is-hero{grid-template-columns:minmax(0,1fr)}}
+.lang-select{display:inline-flex;align-items:center;gap:6px}
+.lang-select .icon{width:18px;height:18px}
+.login-page{position:relative;padding-bottom:76px}
+.login-brand{position:absolute;top:14px;left:16px;display:flex;align-items:center;gap:8px;font-size:20px;font-weight:800}
+.login-brand img{width:36px;height:36px;object-fit:contain}
+.login-lang{position:absolute;right:14px;bottom:14px}
+.login-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;width:100%;max-width:980px;min-height:520px}
+.login-split .login-card{max-width:none}
+.login-card h1{font-size:26px;line-height:1.25}
+.login-hook{display:flex;flex-direction:column;justify-content:center;gap:14px;padding:32px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,color-mix(in srgb,var(--go) 18%,var(--card)),var(--card))}
+.login-hook h2{margin:0}
+.hook-badge{align-self:flex-start;font-size:12px;font-weight:800;color:var(--go)}
+.hook-demo{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.hook-pill{padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:12px}
+.hook-bubble{align-self:flex-end;max-width:85%;margin:0;padding:10px 12px;border-radius:12px 12px 2px 12px;background:color-mix(in srgb,var(--go) 22%,var(--card))}
+.login-card .input-icon{display:flex;align-items:center;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.input-icon:focus-within{outline:2px solid var(--go)}
+.input-icon>.icon{box-sizing:content-box;width:18px;height:18px;padding:0 10px;border-right:1px solid var(--line);color:var(--muted)}
+.login-card .login-field .input-icon input{flex:1;min-width:0;border:0;outline:0;background:none}
+.input-icon button{padding:6px 10px;background:none;color:var(--muted)}
+.input-icon button .icon{width:18px;height:18px}
+@media (max-width:760px){.login-split{grid-template-columns:minmax(0,1fr);max-width:440px}}
+
+.settings-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.settings-layout>.settings-appearance{grid-column:1/-1}
+@container (max-width:620px){.settings-layout{grid-template-columns:minmax(0,1fr)}}
+.secret-input-wrap{position:relative;margin-bottom:10px}
+.secret-input-wrap input{width:100%;padding-right:44px}
+.secret-input-wrap button{position:absolute;right:8px;top:50%;translate:0 -50%;padding:4px;background:none;color:var(--muted)}
+.secret-input-wrap button .icon{width:18px;height:18px}
+.cron-secret code{display:block;margin-bottom:6px;overflow-wrap:anywhere;user-select:all}

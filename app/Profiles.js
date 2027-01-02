@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { InfoTip } from './Icons';
 import { db } from '../lib/supabase';
 import { approved } from '../lib/wa';
@@ -7,11 +7,19 @@ import { countApprovedMessagesForProfile } from '../lib/stats';
 import { usePrefs } from './PrefsProvider';
 import ResetButton from './ResetButton';
 
-export default function Profiles({ draft, setDraft, profiles, messages, tones, reload, distill, say, go, onShowMessages, highlightId }) {
+export default function Profiles({ draft, setDraft, profiles, messages, tones, reload, distill, say, go, onShowMessages, highlightId, guard }) {
   const { t } = usePrefs();
   const { name, tone } = draft;
   const [editing, setEditing] = useState(null);
   const edit = (patch) => setEditing((e) => ({ ...e, ...patch }));
+  const orig = editing && profiles.find((p) => p.id === editing.id);
+  const dirty = Boolean(orig && (editing.name !== orig.name || editing.tone !== orig.default_tone || editing.rules !== (orig.rules || '')));
+  useEffect(() => {
+    guard.current = { isDirty: dirty, discard: () => setEditing(null) };
+    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+    if (dirty) window.addEventListener('beforeunload', warn);
+    return () => { guard.current = null; window.removeEventListener('beforeunload', warn); };
+  }, [dirty, guard]);
   const star = <span className="req-star" aria-hidden="true">*</span>;
   const setName = (value) => setDraft((d) => ({ ...d, name: value }));
   const setTone = (value) => setDraft((d) => ({ ...d, tone: value }));
@@ -61,7 +69,7 @@ export default function Profiles({ draft, setDraft, profiles, messages, tones, r
           <label className="field-label">{t('profiles.tone')}
             <select value={editing.tone} onChange={(e) => edit({ tone: e.target.value })}>{toneOptions}</select></label>
         </div> : <h3>{p.name}</h3>}
-        <p className="has-tip">{t(count === 1 ? 'profiles.approvedOne' : 'profiles.approved', { n: count })} {trainable < count && t('profiles.trainable', { n: trainable })} {trainable < 10 && t('profiles.auto')} <InfoTip text={t('profiles.countInfo')} /></p>
+        <p className="has-tip profile-meta-note">{t(count === 1 ? 'profiles.approvedOne' : 'profiles.approved', { n: count })} {trainable < count && t('profiles.trainable', { n: trainable })} {trainable < 10 && t('profiles.auto')} <InfoTip text={t('profiles.countInfo')} /></p>
         <textarea rows="5" aria-label={t('profiles.rulesFor', { name: p.name })} placeholder={t('profiles.rulesPlaceholder')} readOnly={!on}
           value={on ? editing.rules : p.rules || ''} onChange={(e) => edit({ rules: e.target.value })} />
         <div className="row">
@@ -71,7 +79,7 @@ export default function Profiles({ draft, setDraft, profiles, messages, tones, r
           </> : <>
             <button onClick={() => onShowMessages(p.id)}>{t('common.showMessages')}</button>
             <button disabled={trainable < 10} onClick={() => distill(p.id)}>{t('profiles.rewrite')}</button>
-            <button className="btn-orange" onClick={() => setEditing({ id: p.id, name: p.name, tone: p.default_tone, rules: p.rules || '' })}>{t('profiles.edit')}</button>
+            <button className="btn-orange" onClick={() => (!dirty || confirm(t('profiles.confirmLeave'))) && setEditing({ id: p.id, name: p.name, tone: p.default_tone, rules: p.rules || '' })}>{t('profiles.edit')}</button>
             <button className="btn-danger" onClick={async () => confirm(t('profiles.confirmDelete')) && await run(table().delete().eq('id', p.id)) && say(['profiles.deleted', { name: p.name }])}>{t('common.delete')}</button>
           </>}
         </div>

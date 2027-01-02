@@ -16,12 +16,25 @@ export default function Contacts({ draft, setDraft, contacts, country, reload, s
   const [err, setErr] = useState(null);
   const fail = (key, msg) => { const input = { text: msg, field: key === 'phone_e164' ? 'field.phone' : undefined }; setErr({ key, ...notice(input) }); say(input); };
   const under = (key) => err?.key === key && <p className={`alert tone-${err.tone}`} role="alert"><ToneIcon tone={err.tone} /><span>{noticeText(t, err)}</span></p>;
-  const set = (patch) => setErr(null) || setDraft((d) => ({ ...d, form: { ...d.form, ...patch } }));
-  const setPicked = (value) => setDraft((d) => ({ ...d, picked: value }));
   const dial = picked || country;
+  // The phone warning stays, and stays current, until the number is valid.
+  const checkPhone = (raw, code) => {
+    const value = raw.trim();
+    if (normalize(value, code)) return setErr(null);
+    setErr({ key: 'phone_e164', ...notice({ text: value ? ['contacts.badPhone', { value }] : 'compose.needNumber', field: 'field.phone' }) });
+  };
+  const set = (patch) => {
+    if ('phone_e164' in patch) { if (err?.key === 'phone_e164') checkPhone(patch.phone_e164, dial); }
+    else if (err?.key in patch) setErr(null);
+    setDraft((d) => ({ ...d, form: { ...d.form, ...patch } }));
+  };
+  const setPicked = (value) => {
+    if (err?.key === 'phone_e164') checkPhone(form.phone_e164, value || country);
+    setDraft((d) => ({ ...d, picked: value }));
+  };
   const reset = () => setErr(null) || setDraft({ form: empty, picked: '' });
   // Saved numbers already carry their country code, so show it with + and match the dropdown to it.
-  const edit = (c) => setDraft({
+  const edit = (c) => setErr(null) || setDraft({
     form: { ...c, phone_e164: `+${c.phone_e164}`, tags: (c.tags || []).join(', ') },
     picked: detectCountryFromE164(c.phone_e164) || '',
   });
@@ -65,9 +78,10 @@ export default function Contacts({ draft, setDraft, contacts, country, reload, s
   }
   return <>
     {field('display_name', 'contacts-name', t('contacts.name'))}
-    {head('phone_e164', 'contacts-phone', <>{t('contacts.phone')} <span className="req-star" aria-hidden="true">*</span></>, () => setDraft((d) => ({ form: { ...d.form, phone_e164: '' }, picked: '' })))}
+    {head('phone_e164', 'contacts-phone', <>{t('contacts.phone')} <span className="req-star" aria-hidden="true">*</span></>, () => { if (err?.key === 'phone_e164') setErr(null); setDraft((d) => ({ form: { ...d.form, phone_e164: '' }, picked: '' })); })}
     <PhoneInput country={dial} onCountryChange={setPicked} id="contacts-phone" placeholder={t('contacts.phone')}
-      locked={isCountryLocked(form.phone_e164)} required value={form.phone_e164} onChange={(e) => set({ phone_e164: e.target.value })} />
+      locked={isCountryLocked(form.phone_e164)} required value={form.phone_e164} onChange={(e) => set({ phone_e164: e.target.value })}
+      onBlur={() => form.phone_e164.trim() && checkPhone(form.phone_e164, dial)} />
     {under('phone_e164')}
     <p className="hint">{t('contacts.numberHint', getPhoneFormatExamples(dial))}</p>
     {field('tags', 'contacts-tags', t('contacts.tags'))}

@@ -1,14 +1,16 @@
 'use client';
 import { useState } from 'react';
 import { db } from '../../lib/supabase';
-import Icon, { Flag } from '../Icons';
+import Icon from '../Icons';
+import LanguageSelect from '../LanguageSelect';
 import ThemeButton from '../ThemeButton';
 import { usePrefs } from '../PrefsProvider';
 
 const known = ['invalid_credentials', 'email_not_confirmed', 'over_request_rate_limit'];
 
 export default function Login() {
-  const { t, lang, setLang } = usePrefs();
+  const { t } = usePrefs();
+  const [show, setShow] = useState(false);
   // Kept as the error itself, so its message follows a language switch.
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -24,13 +26,11 @@ export default function Login() {
 
   // tabIndex lets a tap outside the description close it on phones.
   return <main className="login-page" tabIndex={-1}>
-    <div className="login-tools">
-      <button type="button" className="icon-btn" aria-label={t('login.switchLang')} title={t('login.switchLang')} onClick={() => setLang(lang === 'en' ? 'id' : 'en')}><Flag lang={lang} /></button>
-      <ThemeButton />
-    </div>
+    <div className="login-brand"><img src="/chativa.png" alt="" />Chativa</div>
+    <div className="login-tools"><ThemeButton /></div>
+    <div className="login-split">
     <div className="login-card">
-      <img src="/chativa.png" alt="Chativa" className="login-logo" />
-      <h1>Chativa</h1>
+      <h1>{t('login.heading')}</h1>
       <div className="about">
         <button type="button" className="about-trigger" aria-describedby="about-chativa"
           onClick={(e) => e.currentTarget.focus()} onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}>
@@ -47,17 +47,34 @@ export default function Login() {
           <label className="field-label" htmlFor="login-email">
             <span className="field-label-text">{t('login.email')} <span className="req-star" aria-hidden="true">*</span></span>
           </label>
-          <input id="login-email" name="email" type="email" autoComplete="email" placeholder={t('login.email')} required />
+          <div className="input-icon"><Icon name="mail" />
+            <input id="login-email" name="email" type="email" autoComplete="email" placeholder="you@example.com" required />
+          </div>
         </div>
         <div className="login-field">
           <label className="field-label" htmlFor="login-password">
             <span className="field-label-text">{t('login.password')} <span className="req-star" aria-hidden="true">*</span></span>
           </label>
-          <input id="login-password" name="password" type="password" autoComplete="current-password" placeholder={t('login.password')} required />
+          <div className="input-icon"><Icon name="lock" />
+            <input id="login-password" name="password" type={show ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" required />
+            <button type="button" aria-label={t(show ? 'login.hide' : 'login.show')} onClick={() => setShow(!show)}><Icon name={show ? 'eyeOff' : 'eye'} /></button>
+          </div>
         </div>
         <button className="submit" disabled={busy}>{t(busy ? 'login.signingIn' : 'login.signIn')}</button>
         {message && <p className="login-error" role="alert">{message}</p>}
       </form>
     </div>
+    <section className="login-hook">
+      <span className="hook-badge">{t('login.badge')}</span>
+      <h2>{t('login.hook')}</h2>
+      <div className="hook-demo" aria-hidden="true">
+        <span className="hook-pill">{t('login.demoProfile')}</span>
+        <p className="hook-bubble">{t('login.demoMessage')}</p>
+        <span className="hook-pill">✓ {t('login.demoScheduled')}</span>
+      </div>
+      <ul>{[1, 2, 3].map((n) => <li key={n}>{t(`login.point${n}`)}</li>)}</ul>
+    </section>
+    </div>
+    <div className="login-lang"><LanguageSelect aria-label={t('login.language')} /></div>
   </main>;
 }

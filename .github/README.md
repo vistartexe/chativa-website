@@ -8,6 +8,17 @@ English | [Bahasa Indonesia](README-ID.md)
 
 ---
 
+## Per-user connections (read this first)
+
+Each user connects their own services in **Settings → Account integrations**. Where older instructions below differ, follow this section.
+
+1. Run `supabase/admin-schema.sql` in the platform Supabase project, and set `SUPABASE_SERVICE_ROLE_KEY` and `INTEGRATIONS_ENCRYPTION_KEY` on the server.
+2. Each user runs `supabase/user-schema.sql` in their own empty Supabase project (it replaces `schema.sql` and `step2.sql` to `step10.sql`).
+3. Each user saves their Supabase link and service key, and their Railway link and API key (the gateway's `WA_GATEWAY_KEY`). Links must be public `https://` addresses, so a `localhost` gateway needs a tunnel.
+4. Each user creates a cron secret in Settings and adds the shown URL and `Authorization` header to a cron-job.org job that runs every minute.
+
+`WA_GATEWAY_URL`, `WA_GATEWAY_KEY` and `CRON_SECRET` are no longer read by the web app.
+
 ## Table of Contents
 
 - [Overview & Key Features](#overview--key-features)
@@ -57,7 +68,7 @@ English | [Bahasa Indonesia](README-ID.md)
 chativa/
 ├── app/
 │   ├── api/
-│   │   ├── cron/send-scheduled/route.js  # Cron worker sending due scheduled messages (Bearer CRON_SECRET)
+│   │   ├── cron/send-scheduled/route.js  # Cron worker sending due scheduled messages (Bearer per-user secret)
 │   │   ├── distill/route.js              # Distills up to 6 style rules from >= 10 approved messages
 │   │   ├── generate/route.js             # Generates 3 WhatsApp draft options using Gemini + pgvector
 │   │   ├── schedule/route.js             # Creates (POST) and cancels (DELETE) scheduled messages
@@ -120,7 +131,7 @@ chativa/
 ├── .gitignore                            # Ignores node_modules, .next, and .env* (except .env.example)
 ├── package.json                          # Scripts and dependencies
 ├── proxy.js                              # Next.js 16 route proxy enforcing Supabase auth redirects
-└── vercel.json                           # Daily Hobby cron schedule (/api/cron/send-scheduled)
+└── vercel.json                           # Empty: cron-job.org runs the schedule
 ```
 
 ---
@@ -145,9 +156,6 @@ chativa/
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes | Supabase client publishable/anon key used in browser and SSR requests (enforced by RLS). |
 | `GEMINI_API_KEY` | Yes | Google AI Studio API key used server-side for message generation, rule distillation, and embeddings. |
 | `GEMINI_MODEL` | No | Gemini text generation model name. Defaults to `gemini-3.5-flash-lite` in `lib/gemini.js`. |
-| `WA_GATEWAY_URL` | Optional | Base URL of your Baileys gateway without `/send` or a trailing slash (e.g., `http://127.0.0.1:3001` locally or `https://your-gateway.up.railway.app` on Vercel). Required for direct/scheduled sends. |
-| `WA_GATEWAY_KEY` | Optional | Shared secret sent in the `X-Api-Key` header to `wa-gateway`. Must match `WA_GATEWAY_KEY` on your gateway server. Required for direct/scheduled sends. |
-| `CRON_SECRET` | Prod | Bearer token checked by `/api/cron/send-scheduled` (`Authorization: Bearer <CRON_SECRET>`). Required for automated scheduling. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Prod | Supabase Secret / `service_role` key used by `lib/supabase-admin.js` so the cron worker can read/update scheduled messages across users (bypasses RLS). |
 
 > **Note on legacy variables in source code:** `lib/whatsapp-api.js` and `app/api/send/route.js` still reference `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_API_VERSION` (default `v22.0`). The active UI (`app/Direct.js`), `/api/whatsapp/send`, `/api/schedule`, and `/api/cron/send-scheduled` all use `WA_GATEWAY_URL` and `WA_GATEWAY_KEY` instead—you do **not** need the Meta Cloud API variables unless you explicitly call `/api/send`.
@@ -259,12 +267,12 @@ npm.cmd run dev
 
 ```bash
 # macOS / Linux
-curl -X POST http://localhost:3000/api/cron/send-scheduled \
-  -H "Authorization: Bearer YOUR_CRON_SECRET"
+curl -X POST http://localhost:3000/api/cron/send-scheduled?uid=YOUR_USER_ID \
+  -H "Authorization: Bearer YOUR_SECRET_FROM_SETTINGS"
 
 # Windows (PowerShell)
-Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/cron/send-scheduled" `
-  -Headers @{ Authorization = "Bearer YOUR_CRON_SECRET" }
+Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/cron/send-scheduled?uid=YOUR_USER_ID" `
+  -Headers @{ Authorization = "Bearer YOUR_SECRET_FROM_SETTINGS" }
 ```
 
 ### Live-Run Verification Checklist (Use Sample Data)
@@ -325,10 +333,7 @@ Import your Chativa repository into Vercel and add environment variables under *
 | `NEXT_PUBLIC_SUPABASE_URL` | **Config** | Public browser-visible URL. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | **Config** | Public client key protected by RLS. |
 | `GEMINI_MODEL` | **Config** | Non-sensitive model string (`gemini-3.5-flash-lite`). |
-| `WA_GATEWAY_URL` | **Config** | Railway domain (`https://your-gateway.up.railway.app`) — **no `/send` and no trailing slash**. |
 | `GEMINI_API_KEY` | **Secret** | Private billing/quota key. |
-| `WA_GATEWAY_KEY` | **Secret** | Must match `WA_GATEWAY_KEY` on Railway exactly. |
-| `CRON_SECRET` | **Secret** | Bearer token protecting `/api/cron/send-scheduled`. |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Secret** | Full admin DB access bypassing RLS. |
 
 After saving or updating any variable, trigger **Deployments → `...` → Redeploy** so the live deployment loads the new values.
@@ -339,7 +344,7 @@ After saving or updating any variable, trigger **Deployments → `...` → Redep
 - **Scheduled messages need the cron to run every minute.** A message more than 5 minutes past its time is marked `unscheduled` instead of being sent, so the daily schedule alone will drop almost every scheduled message. Either upgrade to Vercel Pro and change `schedule` in `vercel.json` to `* * * * *`, or configure an external scheduler (such as `cron-job.org`; GitHub Actions schedules run at most every 5 minutes and are often late) to call `GET` or `POST` on `https://your-app.vercel.app/api/cron/send-scheduled` every minute with header:
 
 ```text
-Authorization: Bearer <CRON_SECRET>
+Authorization: Bearer <secret from Settings>
 ```
 
 ---

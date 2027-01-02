@@ -1,4 +1,5 @@
 'use client';
+import SetupBanner from './SetupBanner';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { db } from '../lib/supabase';
@@ -78,36 +79,42 @@ function BatchStatus({ items }) {
 }
 
 // The columns an edit in the pop-up can change.
-const editable = ['final_text', 'template_text', 'variable_columns', 'variable_data'];
-const snapshot = (x) => Object.fromEntries(editable.map((k) => [k, x[k] ?? null]));
 // The database returns variable_data with its keys in another order, so compare with the keys sorted.
 const stable = (v) => JSON.stringify(v, (key, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort()) : value);
 const braced = (list) => list.map((x) => `{{${x}}}`).join(', ');
 
 // items holds one message, or every message of a batch. siblings is the whole batch even when only one row is open.
-function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSendStart, onSendComplete, changeMany, edit, reload, onClose, say, focusId, highlightId, gatewayOffline, onGatewayOffline }) {
+function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSendStart, onSendComplete, changeMany, reload, onClose, say, focusId, highlightId, gatewayOffline, onGatewayOffline }) {
   const [schedulingBusy, setSchedulingBusy] = useState(false);
   const sched = { schedulingBusy, gatewayOffline, onGatewayOffline, onScheduleStart: () => setSchedulingBusy(true), onScheduleEnd: () => setSchedulingBusy(false) };
   const { t } = usePrefs();
   const m = items[0];
   const batch = items.length > 1;
   const ids = items.map((x) => x.id);
-  // Editing is locked while anything here is sending, while a batch has a schedule, and on a sent single message.
+  // Editing is locked while anything here is sending, while a batch has a schedule, and when every message is sent.
   const lock = items.some((x) => sendingIds.has(x.id)) ? 'drafts.lockSending'
     : siblings.length > 1 && siblings.some((x) => x.status === 'scheduled') ? 'drafts.lockScheduled'
-    : !batch && !m.imported && m.status === 'sent' ? 'drafts.lockSent' : null;
+    : !m.imported && items.every((x) => x.status === 'sent') ? 'drafts.lockSent' : null;
   // One shared text for the whole batch, or a personal text per recipient. Set on open and when the table fills the texts.
   const [uniform, setUniform] = useState(() => items.every((x) => x.final_text === m.final_text));
   const [picked, setPicked] = useState(focusId || m.id);
   const current = items.find((x) => x.id === picked) || m;
-  // What is typed lives here, so a reload cannot overwrite it.
-  const [texts, setTexts] = useState({});
-  const textOf = (x) => texts[x.id] ?? x.final_text;
-  const saved = useRef(Object.fromEntries(items.map((x) => [x.id, snapshot(x)])));
-  const latest = useRef({ ...saved.current });
+  // Unsaved edits live here, so a reload cannot overwrite them. Nothing is stored until Save.
+  const [staged, setStaged] = useState({});
+  const val = (x) => ({ ...x, ...staged[x.id] });
+  const textOf = (x) => val(x).final_text;
+  const changesOf = (x) => Object.fromEntries(Object.entries(staged[x.id] || {}).filter(([k, v]) => stable(v ?? null) !== stable(x[k] ?? null)));
+  const changed = items.filter((x) => Object.keys(changesOf(x)).length);
+  const dirty = changed.length > 0;
+  const put = (patches) => setStaged((s) => {
+    const next = { ...s };
+    for (const [id, patch] of Object.entries(patches)) next[id] = { ...next[id], ...patch };
+    return next;
+  });
+  const stage = (targets, patch) => put(Object.fromEntries(targets.map((id) => [id, patch])));
 
   // The variable table: on when this draft was saved from one.
-  const [initial] = useState(() => ({
+  const [initial, setInitial] = useState(() => ({
     on: !m.imported && items.some((x) => x.variable_data && Object.keys(x.variable_data).length > 0),
     table: serializeVariableTable(items),
     noTemplate: batch && !items.some((x) => x.template_text) && !items.every((x) => x.final_text === m.final_text),
@@ -137,11 +144,6 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
   }
   const problems = useTable ? readTable(table, shownTemplate).problems : [];
 
-  const put = (patches) => {
-    Object.assign(latest.current, patches);
-    setTexts((list) => ({ ...list, ...Object.fromEntries(Object.entries(patches).map(([id, patch]) => [id, patch.final_text])) }));
-    for (const [id, patch] of Object.entries(patches)) edit([id], patch.final_text);
-  };
   // Typing a plain message drops the template, which no longer describes it.
   const writePlain = (value) => {
     const targets = uniform ? ids : [current.id];
@@ -165,58 +167,70 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
     put(patches);
   }
 
-  // Saved on blur and again on close, because closing with Escape never blurs the field. Never trimmed.
-  const queue = useRef(Promise.resolve());
-  const commit = () => {
-    // A half-typed template or a broken table must not be stored: go back to what is saved.
-    if (problems.length) {
-      const back = ids.filter((id) => latest.current[id].final_text !== saved.current[id].final_text);
-      if (back.length) put(Object.fromEntries(back.map((id) => [id, saved.current[id]])));
-      latest.current = { ...saved.current };
-      return;
+  const [saving, setSaving] = useState(false);
+  const invalid = useTable && (unapplied || problems.length > 0);
+  async function save() {
+    setSaving(true);
+    let ok = true;
+    // Text changes go separately, so only those are logged as "was edited".
+    const edited = (x) => 'final_text' in changesOf(x);
+    for (const list of [changed.filter(edited), changed.filter((x) => !edited(x))]) {
+      if (list.length) ok = await changeMany(list.map((x) => x.id), (id) => changesOf(items.find((x) => x.id === id))) && ok;
     }
-    const todo = ids.filter((id) => stable(latest.current[id]) !== stable(saved.current[id]));
-    if (!todo.length) return;
-    const patches = Object.fromEntries(todo.map((id) => [id, latest.current[id]]));
-    const before = Object.fromEntries(todo.map((id) => [id, saved.current[id]]));
-    Object.assign(saved.current, patches);
-    // One save at a time, so an older one cannot land after a newer one.
-    queue.current = queue.current.then(async () => {
-      if (!await changeMany(todo, (id) => patches[id])) Object.assign(saved.current, before);
-    });
-  };
-  const toggleTable = () => { commit(); setUseTable(!useTable); };
-  const [resetDue, setResetDue] = useState(false);
-  const resetTable = () => { setTable(initial.table); applyTable(shownTemplate, initial.table, true); setResetDue(true); };
-  useEffect(() => { if (resetDue) { setResetDue(false); commit(); } }, [resetDue]);
+    if (ok) { setStaged({}); setInitial((i) => ({ ...i, table })); }
+    setSaving(false);
+  }
+  const toggleTable = () => setUseTable(!useTable);
+  const resetTable = () => { setTable(initial.table); applyTable(shownTemplate, initial.table, true); };
+  const pending = dirty || (useTable && unapplied);
   const close = () => {
-    if (useTable && unapplied && !confirm(t('drafts.confirmDiscardTable'))) return;
-    commit(); onClose();
+    if (pending && !confirm(t('drafts.confirmLeave'))) return;
+    onClose();
   };
   useEffect(() => {
     const key = (e) => e.key === 'Escape' && close();
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   });
+  useEffect(() => {
+    if (!pending) return;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [pending]);
   const remove = async () => {
     if (!confirm(batch ? t('drafts.confirmDeleteBatch', { n: items.length }) : t('drafts.confirmDelete'))) return;
     if (await changeMany(ids)) onClose();
   };
   const markSent = (x) => changeMany([x.id], { status: 'sent', sent_at: new Date().toISOString(), scheduled_at: null, send_error: null });
   const markDraft = (x) => changeMany([x.id], { status: 'draft', sent_at: null, scheduled_at: null, send_error: null });
-  const delivery = (x) => <Send say={say} phone={x.phone_e164} text={textOf(x)}
+  const delivery = (x) => dirty ? <p className="hint">{t('drafts.saveFirst')}</p> : <Send say={say} phone={x.phone_e164} text={textOf(x)}
     extra={<><span className="action-sep" />{x.status === 'sent'
       ? <button disabled={sendingIds.has(x.id)} onClick={() => markDraft(x)}>{t('common.markDraft')}</button>
       : <button disabled={sendingIds.has(x.id)} onClick={() => markSent(x)}>{t('common.markSent')}</button>}</>}
     direct={{ schedule: true, body: { messageId: x.id, text: textOf(x) }, status: x.status, at: x.scheduled_at, error: x.send_error,
       rows, onDone: reload, onSendStart, onSendComplete, ...sched }} />;
   const profileSelect = (x, targets) => <label className="field-label">{t('common.styleProfile')}
-    <select aria-label={t('drafts.profileFor')} value={x.style_profile_id || ''} onChange={(e) => changeMany(targets, { style_profile_id: e.target.value || null })}>
+    <select aria-label={t('drafts.profileFor')} disabled={!!lock || saving} value={val(x).style_profile_id || ''} onChange={(e) => stage(targets, { style_profile_id: e.target.value || null })}>
       <option value="">{t('common.noProfile')}</option>
       {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select>
   </label>;
-  const trainBox = (x, targets) => <label><input type="checkbox" checked={Boolean(x.use_for_training)} onChange={(e) => changeMany(targets, { use_for_training: e.target.checked })} /> {t('common.useForTraining')}</label>;
+  const trainBox = (x, targets) => <label><input type="checkbox" disabled={!!lock || saving} checked={Boolean(val(x).use_for_training)} onChange={(e) => stage(targets, { use_for_training: e.target.checked })} /> {t('common.useForTraining')}</label>;
+  const batchProfiles = new Set(items.map((x) => val(x).style_profile_id || ''));
+  const trained = items.filter((x) => val(x).use_for_training).length;
+  const config = batch && <div className="row batch-recipient-meta">
+    <label className="field-label">{t('common.styleProfile')}
+      <select id="batch-style-profile" disabled={!!lock || saving} value={batchProfiles.size > 1 ? '__mixed__' : [...batchProfiles][0]} onChange={(e) => stage(ids, { style_profile_id: e.target.value || null })}>
+        {batchProfiles.size > 1 && <option value="__mixed__" disabled>{t('drafts.mixed')}</option>}
+        <option value="">{t('common.noProfile')}</option>
+        {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+    </label>
+    <label><input id="batch-use-for-training" type="checkbox" disabled={!!lock || saving} checked={trained === items.length}
+      ref={(el) => { if (el) el.indeterminate = trained > 0 && trained < items.length; }}
+      onChange={(e) => stage(ids, { use_for_training: e.target.checked })} /> {t('common.useForTraining')}</label>
+  </div>;
   const status = m.imported ? 'imported' : m.status;
   return <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
     <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="draft-title">
@@ -234,8 +248,8 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
           <label htmlFor="draft-variable-table">{t('field.variableTable')}</label>
           <ResetButton disabled={!!lock || table === initial.table} onReset={resetTable} />
         </div>
-        <textarea id="draft-variable-table" rows="4" spellCheck="false" disabled={!!lock} placeholder={'name,company\nSari,Toko Maju'} value={table}
-          onChange={(e) => { setTable(e.target.value); applyTable(shownTemplate, e.target.value, true); }} onBlur={commit}
+        <textarea id="draft-variable-table" rows="4" spellCheck="false" disabled={!!lock || saving} placeholder={'name,company\nSari,Toko Maju'} value={table}
+          onChange={(e) => { setTable(e.target.value); applyTable(shownTemplate, e.target.value, true); }}
           onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()} />
         {problems.slice(0, 5).map((p, i) => <p className={`alert tone-${p.tone}`} role="alert" key={i}><ToneIcon tone={p.tone} /><span>{t(...p.msg)}</span></p>)}
         {initial.noTemplate && <p className="alert tone-warning"><InfoCircleIcon /><span>{t('drafts.noTemplate')}</span></p>}
@@ -252,8 +266,8 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
       {lock && <p className="alert tone-warning" id="edit-lock"><InfoCircleIcon /><span>{t(lock)}</span></p>}
       <div className={lock ? 'compose-edit-wrap is-locked' : 'compose-edit-wrap'}>
         {/* Enter and Shift+Enter both add a line; neither reaches a dialog or button handler. */}
-        <textarea aria-required="true" aria-label={t('drafts.message')} aria-describedby={lock ? 'edit-lock' : undefined} disabled={!!lock}
-          value={useTable ? shownTemplate : textOf(current)} onChange={(e) => useTable ? applyTable(e.target.value, table) : writePlain(e.target.value)} onBlur={commit}
+        <textarea aria-required="true" aria-label={t('drafts.message')} aria-describedby={lock ? 'edit-lock' : undefined} disabled={!!lock || saving}
+          value={useTable ? shownTemplate : textOf(current)} onChange={(e) => useTable ? applyTable(e.target.value, table) : writePlain(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()} />
       </div>
       <span className="field-head">{t('compose.preview')}</span>
@@ -269,16 +283,17 @@ function DraftModal({ items, siblings, rows, names, profiles, sendingIds, onSend
         </div>)}
       </div> : delivery(m))}
       {!batch && <div className="row batch-recipient-meta">{profileSelect(m, ids)}{trainBox(m, ids)}</div>}
-      {!m.imported && siblings.length > 1 && <ScheduleAll {...sched} items={siblings} rows={rows} textOf={textOf} onSendStart={onSendStart} onSendComplete={onSendComplete} reload={reload} say={say} />}
+      {!m.imported && siblings.length > 1 && <ScheduleAll {...sched} config={config} dirty={dirty} items={siblings} rows={rows} textOf={textOf} onSendStart={onSendStart} onSendComplete={onSendComplete} reload={reload} say={say} />}
       <div className="row modal-danger">
         <button className="btn-danger" onClick={remove}>{t('common.delete')}</button>
+        <button disabled={!dirty || !!lock || invalid || saving} onClick={save}>{t(saving ? 'drafts.saving' : 'drafts.save')}</button>
       </div>
     </div>
   </div>;
 }
 
 // Schedules every unsent recipient, one request at a time, so the server spaces each after the last.
-function ScheduleAll({ items, rows, textOf, onSendStart, onSendComplete, reload, say, schedulingBusy, gatewayOffline, onGatewayOffline, onScheduleStart, onScheduleEnd }) {
+function ScheduleAll({ items, rows, textOf, onSendStart, onSendComplete, reload, say, schedulingBusy, gatewayOffline, onGatewayOffline, onScheduleStart, onScheduleEnd, config, dirty }) {
   const { t, lang } = usePrefs();
   const [busy, setBusy] = useState(false);
   const [when, setWhen] = useState('');
@@ -307,11 +322,11 @@ function ScheduleAll({ items, rows, textOf, onSendStart, onSendComplete, reload,
     setBusy(false);
     onScheduleEnd();
   }
-  const locked = busy || schedulingBusy;
-  if (!todo.length) return null;
+  const locked = busy || schedulingBusy || dirty;
+  if (!todo.length && !config) return null;
   return <div className="schedule-all">
     <span className="field-head">{t('schedule.batchTitle')}</span>
-    {gatewayOffline ? <p className="alert tone-warning" role="alert"><InfoCircleIcon /><span>{t('schedule.gatewayOffline')}</span></p>
+    {!todo.length ? null : dirty ? <p className="hint">{t('drafts.saveFirst')}</p> : gatewayOffline ? <p className="alert tone-warning" role="alert"><InfoCircleIcon /><span>{t('schedule.gatewayOffline')}</span></p>
     : <div className="schedule-grid">
       <div className="schedule-quick-row">
         <button disabled={locked} onClick={() => run(Date.now(), true)}>{t('send.now')}</button>
@@ -320,6 +335,7 @@ function ScheduleAll({ items, rows, textOf, onSendStart, onSendComplete, reload,
       <input type="datetime-local" className="schedule-date-input" aria-label={t('schedule.label')} disabled={locked} value={when} onChange={(e) => setWhen(e.target.value)} />
       <button className="schedule-submit-btn" disabled={locked || !(new Date(when) > Date.now())} onClick={() => run(new Date(when).getTime())}>{t('schedule.all')}</button>
     </div>}
+    {config}
     {busy && <span role="status">{t('send.sending')}</span>}
   </div>;
 }
@@ -359,13 +375,17 @@ export default function Dashboard() {
   const [refreshing, setRefreshing] = useState(false);
   // Settings registers here so navigation can confirm before discarding edits.
   const settingsGuard = useRef(null);
+  const profilesGuard = useRef(null);
   const signOut = async () => { await db().auth.signOut(); location.assign('/login'); };
   // setTimeout lets Settings drop its "unsaved" page-close warning first.
   const go = (next) => (next === 'signOut' ? setTimeout(signOut, 0) : setTab(next));
   const navigateToTab = (next) => {
     if (next === 'signOut' && !confirm(t('auth.confirmSignOut'))) return;
-    if (tab === 'Settings' && next !== 'Settings' && settingsGuard.current?.isDirty && !confirm(t('settings.confirmLeave'))) return;
-    if (tab === 'Settings' && next !== 'Settings' && settingsGuard.current?.isDirty) settingsGuard.current.discard();
+    for (const [page, guard, key] of [['Settings', settingsGuard, 'settings.confirmLeave'], ['Style Profiles', profilesGuard, 'profiles.confirmLeave']]) {
+      if (tab !== page || next === page || !guard.current?.isDirty) continue;
+      if (!confirm(t(key))) return;
+      guard.current.discard();
+    }
     go(next);
   };
   const [form, setForm] = useState({ profile: '', prompt: '', incoming: '', tone: 'Friendly', language: 'Indonesian', length: 'Short', emoji: 'A few' });
@@ -614,7 +634,6 @@ export default function Dashboard() {
     return !error;
   }
   const change = (id, patch) => changeMany([id], patch);
-  const editRows = (ids, final_text) => setRows((list) => list.map((r) => ids.includes(r.id) ? { ...r, final_text } : r));
   const own = rows.filter((m) => !m.imported);
   // A contact picked with "Show messages" stays picked even with no messages yet.
   const numbers = [...new Set([...own.map((m) => m.phone_e164), ...contacts.filter((c) => c.phone_e164 === phoneFilter).map((c) => c.phone_e164)])];
@@ -729,6 +748,7 @@ export default function Dashboard() {
       </aside>
     <div key={tab} className={`page-content${hasRightPanel ? ' has-right-panel' : ''}`}>
     <main tabIndex={-1} className={[hasLogs && 'is-compose', tab === 'Style Profiles' && 'is-profiles'].filter(Boolean).join(' ') || undefined}>
+      <SetupBanner tab={tab} go={navigateToTab} />
       <PageHeader key={tab} page={tab} action={tab === 'Drafts' && <button type="button" className="btn-secondary drafts-refresh-btn" disabled={refreshing}
         onClick={async () => { setRefreshing(true); try { await load(); } finally { setRefreshing(false); } }}>
         <Icon name="refresh" />{t(refreshing ? 'drafts.refreshing' : 'drafts.refresh')}</button>} />
@@ -876,10 +896,10 @@ export default function Dashboard() {
         </Fragment>)}
       </> : tab === 'Contacts' ? <Contacts highlightId={highlighted('contact')} draft={contactsDraft} setDraft={setContactsDraft} contacts={contacts} country={prefs.country} reload={loadContacts} say={say} go={navigateToTab} onShowMessages={(c) => showMessages({ phone: c.phone_e164 })} />
       : tab === 'Settings' ? <Settings values={prefs} choices={choices} onSaved={apply} say={say} guard={settingsGuard} />
-      : tab === 'Style Profiles' ? <Profiles highlightId={highlighted('profile')} draft={profilesDraft} setDraft={setProfilesDraft} profiles={profiles} messages={rows} tones={choices.tone} go={navigateToTab} reload={loadProfiles} distill={distill} say={say} onShowMessages={(id) => showMessages({ profile: id })} />
+      : tab === 'Style Profiles' ? <Profiles guard={profilesGuard} highlightId={highlighted('profile')} draft={profilesDraft} setDraft={setProfilesDraft} profiles={profiles} messages={rows} tones={choices.tone} go={navigateToTab} reload={loadProfiles} distill={distill} say={say} onShowMessages={(id) => showMessages({ profile: id })} />
       : tab === 'Training Data' ? <Training draft={trainingDraft} setDraft={setTrainingDraft} messages={rows} profiles={profiles} reload={load} say={say} />
       : tab === 'Guide' ? <Guide go={navigateToTab} />
-      : <Overview messages={rows} contacts={contacts} profiles={profiles} gateway={gateway} go={navigateToTab} onShowStatus={(status) => showMessages({ status })} />}
+      : <Overview messages={rows} contacts={contacts} profiles={profiles} gateway={gateway} onRefresh={() => { setGateway('checking'); checkGateway(); }} go={navigateToTab} onShowStatus={(status) => showMessages({ status })} />}
     </main>
     {hasLogs && <details className="right-panel logs-panel" open>
       <summary className="logs-summary">
@@ -904,7 +924,7 @@ export default function Dashboard() {
     {modalItems.length > 0 && <DraftModal key={activeModal.batchId || activeModal.id} focusId={activeModal.focusId} highlightId={highlighted('recipient')} items={modalItems} names={names} profiles={profiles}
       siblings={modalBatch ? batchItems(rows, modalBatch) : modalItems} rows={rows}
       sendingIds={sendingIds} onSendStart={onSendStart} onSendComplete={onSendComplete}
-      say={(msg) => say(msg, 'Drafts')} changeMany={changeMany} edit={editRows}
+      say={(msg) => say(msg, 'Drafts')} changeMany={changeMany}
       reload={(id) => { watched.current.delete(id); load(); }} onClose={() => setActiveModal(null)}
       gatewayOffline={gateway === 'offline' || gateway === 'unlinked'} onGatewayOffline={() => setGateway('offline')} />}
   </>;

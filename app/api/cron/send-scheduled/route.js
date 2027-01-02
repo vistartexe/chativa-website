@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { userDb } from '../../../../lib/user-config';
 import { admin } from '../../../../lib/supabase-admin';
 import { deliver, claim, occupiedRows } from '../../../../lib/outbox';
 import { GRACE_WINDOW_MS, TIMEFRAME_ERROR, occupiedFrom, getActiveSendCooldown } from '../../../../lib/cooldown';
@@ -5,9 +7,15 @@ export const maxDuration = 60;
 // A run may wait out a cooldown until this point, leaving time for the send itself.
 const WAIT_LIMIT_MS = 10000;
 async function run(req) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) return new Response('Unauthorized', { status: 401 });
-  const sb = admin();
+  const uid = new URL(req.url).searchParams.get('uid');
+  const token = req.headers.get('authorization')?.replace(/^Bearer /, '');
+  const denied = () => new Response('Unauthorized', { status: 401 });
+  if (!uid || !token) return denied();
+  const { data: owner } = await admin().from('users').select('cron_secret_hash').eq('id', uid).maybeSingle();
+  const stored = Buffer.from(owner?.cron_secret_hash || '', 'hex');
+  if (stored.length !== 32 || !timingSafeEqual(stored, createHash('sha256').update(token).digest())) return denied();
+  const sb = await userDb(uid);
+  if (!sb) return Response.json({ error: 'Supabase is not connected.' }, { status: 409 });
   const iso = (ms = Date.now()) => new Date(ms).toISOString();
   const start = Date.now();
   const out = { processed: 0, sent: 0, failed: 0, unscheduled: 0 };

@@ -8,6 +8,17 @@
 
 ---
 
+## Koneksi per pengguna (baca ini dulu)
+
+Setiap pengguna menghubungkan layanannya sendiri di **Pengaturan → Integrasi akun**. Jika petunjuk lama di bawah berbeda, ikuti bagian ini.
+
+1. Jalankan `supabase/admin-schema.sql` di proyek Supabase platform, lalu atur `SUPABASE_SERVICE_ROLE_KEY` dan `INTEGRATIONS_ENCRYPTION_KEY` di server.
+2. Setiap pengguna menjalankan `supabase/user-schema.sql` di proyek Supabase kosong miliknya (pengganti `schema.sql` dan `step2.sql` sampai `step10.sql`).
+3. Setiap pengguna menyimpan tautan dan service key Supabase, serta tautan dan kunci API Railway (`WA_GATEWAY_KEY` di gateway). Tautan harus alamat `https://` publik, sehingga gateway di `localhost` perlu tunnel.
+4. Setiap pengguna membuat rahasia cron di Pengaturan, lalu memasukkan URL dan header `Authorization` yang ditampilkan ke tugas cron-job.org yang berjalan tiap menit.
+
+Aplikasi web tidak lagi membaca `WA_GATEWAY_URL`, `WA_GATEWAY_KEY`, dan `CRON_SECRET`.
+
 ## Daftar Isi
 
 - [Ringkasan & Fitur Utama](#ringkasan--fitur-utama)
@@ -57,7 +68,7 @@
 chativa/
 ├── app/
 │   ├── api/
-│   │   ├── cron/send-scheduled/route.js  # Worker cron pengirim pesan terjadwal (Bearer CRON_SECRET)
+│   │   ├── cron/send-scheduled/route.js  # Worker cron pengirim pesan terjadwal (Bearer per-user secret)
 │   │   ├── distill/route.js              # Meringkas hingga 6 aturan gaya dari >= 10 pesan disetujui
 │   │   ├── generate/route.js             # Menghasilkan 3 opsi draf WhatsApp via Gemini + pgvector
 │   │   ├── schedule/route.js             # Membuat (POST) dan membatalkan (DELETE) jadwal pesan
@@ -120,7 +131,7 @@ chativa/
 ├── .gitignore                            # Mengabaikan node_modules, .next, dan .env* (kecuali .env.example)
 ├── package.json                          # Skrip dan dependensi proyek
 ├── proxy.js                              # Proxy route Next.js 16 untuk pengalihan autentikasi Supabase
-└── vercel.json                           # Jadwal cron harian Hobby (/api/cron/send-scheduled)
+└── vercel.json                           # Kosong: penjadwalan dijalankan cron-job.org
 ```
 
 ---
@@ -145,9 +156,6 @@ chativa/
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Ya | Kunci publik/publishable klien Supabase untuk request browser dan SSR (dilindungi RLS). |
 | `GEMINI_API_KEY` | Ya | Kunci API Google AI Studio khusus server untuk penyusunan pesan, distilasi aturan, dan embedding. |
 | `GEMINI_MODEL` | Tidak | Nama model teks Gemini. Bawaan: `gemini-3.5-flash-lite` di `lib/gemini.js`. |
-| `WA_GATEWAY_URL` | Opsional | URL dasar gateway Baileys tanpa `/send` dan tanpa garis miring akhir (mis. `http://127.0.0.1:3001` lokal atau `https://your-gateway.up.railway.app` di Vercel). Wajib untuk kirim langsung/terjadwal. |
-| `WA_GATEWAY_KEY` | Opsional | Kunci rahasia bersama yang dikirim lewat header `X-Api-Key` ke `wa-gateway`. Harus sama persis dengan `WA_GATEWAY_KEY` di server gateway. Wajib untuk kirim langsung/terjadwal. |
-| `CRON_SECRET` | Prod | Token Bearer yang diperiksa `/api/cron/send-scheduled` (`Authorization: Bearer <CRON_SECRET>`). Wajib untuk penjadwalan otomatis. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Prod | Kunci Secret / `service_role` Supabase yang dipakai `lib/supabase-admin.js` agar worker cron dapat membaca/memperbarui pesan terjadwal lintas pengguna (melewati RLS). |
 
 > **Catatan variabel lama di kode sumber:** `lib/whatsapp-api.js` dan `app/api/send/route.js` masih mereferensikan `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, dan `WHATSAPP_API_VERSION` (bawaan `v22.0`). UI aktif (`app/Direct.js`), `/api/whatsapp/send`, `/api/schedule`, dan `/api/cron/send-scheduled` seluruhnya memakai `WA_GATEWAY_URL` dan `WA_GATEWAY_KEY`—Anda **tidak** perlu mengisi variabel Meta Cloud API kecuali jika secara eksplisit memanggil `/api/send`.
@@ -259,12 +267,12 @@ npm.cmd run dev
 
 ```bash
 # macOS / Linux
-curl -X POST http://localhost:3000/api/cron/send-scheduled \
-  -H "Authorization: Bearer YOUR_CRON_SECRET"
+curl -X POST http://localhost:3000/api/cron/send-scheduled?uid=YOUR_USER_ID \
+  -H "Authorization: Bearer YOUR_SECRET_FROM_SETTINGS"
 
 # Windows (PowerShell)
-Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/cron/send-scheduled" `
-  -Headers @{ Authorization = "Bearer YOUR_CRON_SECRET" }
+Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/cron/send-scheduled?uid=YOUR_USER_ID" `
+  -Headers @{ Authorization = "Bearer YOUR_SECRET_FROM_SETTINGS" }
 ```
 
 ### Daftar Periksa Uji Coba Lokal (Gunakan Data Contoh)
@@ -325,10 +333,7 @@ Impor repositori Chativa ke Vercel dan tambahkan variabel lingkungan di **Projec
 | `NEXT_PUBLIC_SUPABASE_URL` | **Config** | URL publik yang diakses browser. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | **Config** | Kunci klien publik yang dilindungi RLS. |
 | `GEMINI_MODEL` | **Config** | Nama model non-sensitif (`gemini-3.5-flash-lite`). |
-| `WA_GATEWAY_URL` | **Config** | Domain Railway (`https://your-gateway.up.railway.app`) — **tanpa `/send` dan tanpa garis miring akhir**. |
 | `GEMINI_API_KEY` | **Secret** | Kunci API privat terkait kuota dan penagihan. |
-| `WA_GATEWAY_KEY` | **Secret** | Harus sama persis dengan `WA_GATEWAY_KEY` di Railway. |
-| `CRON_SECRET` | **Secret** | Token Bearer pelindung `/api/cron/send-scheduled`. |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Secret** | Akses admin penuh database yang melewati RLS. |
 
 Setelah menyimpan atau mengubah variabel apa pun, lakukan **Deployments → `...` → Redeploy** agar deployment aktif memuat konfigurasi terbaru.
@@ -339,7 +344,7 @@ Setelah menyimpan atau mengubah variabel apa pun, lakukan **Deployments → `...
 - **Pesan terjadwal butuh cron yang berjalan tiap menit.** Pesan yang lewat lebih dari 5 menit ditandai `unscheduled` dan tidak dikirim, jadi jadwal harian saja akan menggugurkan hampir semua pesan terjadwal. Tingkatkan ke Vercel Pro dan ubah `schedule` di `vercel.json` menjadi `* * * * *`, atau gunakan penjadwal eksternal (seperti `cron-job.org`; jadwal GitHub Actions paling cepat tiap 5 menit dan sering terlambat) untuk memanggil `GET` atau `POST` ke `https://your-app.vercel.app/api/cron/send-scheduled` tiap menit dengan header:
 
 ```text
-Authorization: Bearer <CRON_SECRET>
+Authorization: Bearer <secret from Settings>
 ```
 
 ---

@@ -1,10 +1,11 @@
-import { session, gemini, fail, keepVariables } from '../../../lib/gemini';
+import { userSession as session } from '../../../lib/user-config';
+import { gemini, fail, keepVariables } from '../../../lib/gemini';
 import { similar } from '../../../lib/search';
 import { mask } from '../../../lib/wa';
 import { parseVariableList } from '../../../lib/batch';
 export async function POST(req) {
   const sb = await session();
-  if (!sb) return fail('Sign in again.', 401);
+  if (!sb) return fail('Sign in and connect Supabase in Settings.', 401);
   const { prompt, incoming, tone, language, length, emoji, phone, profile, variables } = await req.json();
   if ((phone && !/^\d{6,15}$/.test(phone)) || (profile && !/^[0-9a-f-]{36}$/i.test(profile))) return fail('Check the number and style profile.', 400);
   if (!prompt?.trim()) return fail('Write what the message should say.', 400);
